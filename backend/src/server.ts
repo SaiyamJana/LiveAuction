@@ -4,6 +4,7 @@ import { connectDB } from './config/database.js';
 import { assertAuthConfig } from './utils/jwt.js';
 
 const PORT = Number(process.env.PORT) || 5000;
+const URL = process.env.FRONTEND_URL
 
 async function startServer(): Promise<void> {
   try {
@@ -14,7 +15,7 @@ async function startServer(): Promise<void> {
     await connectDB();
 
     const server = app.listen(PORT, () => {
-      console.log(`Backend running at http://localhost:${PORT}`);
+      console.log(`Backend running at ${URL}:${PORT}`);
     });
 
     // For example: port 5000 is already used by another program.

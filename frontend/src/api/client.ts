@@ -1,6 +1,6 @@
 // The base URL comes from frontend/.env (VITE_API_URL).
 // Anything starting with VITE_ is visible to every visitor: never put secrets here.
-const API_URL: string = (import.meta.env.VITE_API_URL ?? 'http://localhost:5000').replace(/\/+$/, '')
+const API_URL: string = (import.meta.env.VITE_API_URL).replace(/\/+$/, '')
 
 // Same shape the backend's error handler returns.
 export interface ApiFieldError {
