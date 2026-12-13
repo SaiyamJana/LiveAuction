@@ -29,6 +29,7 @@ const TABS: TabDef[] = [
   { label: 'Registrations', path: 'registrations' },
   { label: 'Players', path: 'players' },
   { label: 'Teams', path: 'teams' },
+  { label: 'Auction', path: 'auction' },
   { label: 'Settings', path: 'settings' },
 ]
 

@@ -16,6 +16,7 @@ import RequestTournament from './pages/RequestTournament.tsx'
 import ResetPassword from './pages/ResetPassword.tsx'
 import Settings from './pages/Settings.tsx'
 import OrganizedTournaments from './pages/organizer/MyTournaments.tsx'
+import AuctionSetup from './pages/organizer/AuctionSetup.tsx'
 import Players from './pages/organizer/Players.tsx'
 import Registrations from './pages/organizer/Registrations.tsx'
 import Teams from './pages/organizer/Teams.tsx'
@@ -89,6 +90,7 @@ function App() {
                   <Route path="registrations" element={<Registrations />} />
                   <Route path="players" element={<Players />} />
                   <Route path="teams" element={<Teams />} />
+                  <Route path="auction" element={<AuctionSetup />} />
                   <Route path="settings" element={<TournamentSettings />} />
                 </Route>
               </Route>

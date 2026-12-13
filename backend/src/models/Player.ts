@@ -14,6 +14,8 @@ export interface IPlayer {
   // Set when the organizer withdraws the player. The PlayerRegistration stays "accepted":
   // acceptance and a later withdrawal are separate events, and the registration is history.
   withdrawnAt?: Date | null;
+  // Position in the auction sequence (1-based). Absent until ordered; removed on withdrawal.
+  lotNumber?: number;
 }
 
 const schema = new Schema<IPlayer>(
@@ -31,6 +33,7 @@ const schema = new Schema<IPlayer>(
     teamId: { type: Schema.Types.ObjectId, ref: "Team", default: null },
     soldPrice: { type: Number, default: null, min: 0 },
     withdrawnAt: { type: Date, default: null },
+    lotNumber: { type: Number, min: 1 }, // no default, so unordered players are not indexed
   },
   { timestamps: true }
 );
@@ -38,5 +41,10 @@ const schema = new Schema<IPlayer>(
 schema.index({ tournamentId: 1, userId: 1 }, { unique: true });// unique user per tournament
 schema.index({ tournamentId: 1, status: 1 });// for finding players by status in a tournament
 schema.index({ teamId: 1 });// for finding players in a team
+// Lot positions are unique within one tournament (only players that have one are indexed).
+schema.index(
+  { tournamentId: 1, lotNumber: 1 },
+  { unique: true, partialFilterExpression: { lotNumber: { $type: "number" } } }
+);
 
 export const Player = model<IPlayer>("Player", schema);

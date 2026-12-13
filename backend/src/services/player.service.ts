@@ -149,7 +149,7 @@ export async function withdrawPlayer(tournament: TournamentDoc, playerId: string
       // current statuses, so a concurrent sale or a second click cannot slip through.
       const updated = await Player.findOneAndUpdate(
         { _id: playerId, tournamentId: tournament._id, status: { $in: ["pending", "unsold"] } },
-        { $set: { status: "withdrawn", withdrawnAt: new Date() } },
+        { $set: { status: "withdrawn", withdrawnAt: new Date() }, $unset: { lotNumber: 1 } },
         { new: true, session }
       ).lean<PlayerDoc>();
       if (!updated) throw new ApiError(409, "This player changed while withdrawing. Refresh and try again.");

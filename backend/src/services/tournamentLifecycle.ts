@@ -41,6 +41,11 @@ export function getBlockers(t: TournamentDoc, target: TournamentStatus): string[
     }
   }
 
+  // Going live in Auction Setup is the only way into the auction phase (it sets the status).
+  if (target === "auction") {
+    blockers.push("Start the auction from the Auction tab. The tournament moves to the auction phase automatically.");
+  }
+
   return blockers;
 }
 
@@ -116,6 +121,19 @@ export async function changeTournamentStatus(
     const holder: { value?: TournamentDoc } = {};
     await session.withTransaction(async () => {
       holder.value = undefined; // the callback can be re-run on transient errors
+
+      // Keep Auction.status consistent with a manual tournament status change.
+      if (target === "tournament_in_progress" || target === "completed") {
+        const running = await Auction.exists({ tournamentId: t._id, status: { $in: ["live", "paused"] } }).session(session);
+        if (running) throw new ApiError(409, "Complete or cancel the running auction first");
+      }
+      if (target === "cancelled") {
+        await Auction.updateOne(
+          { tournamentId: t._id, status: { $nin: ["completed", "cancelled"] } },
+          { $set: { status: "cancelled", currentBidsEndAt: null } },
+          { session }
+        );
+      }
 
       // Atomic "from -> to": if two requests race, only one matches the old status.
       const updated = await Tournament.findOneAndUpdate(

@@ -9,6 +9,7 @@ import playerRoutes from "./player.routes.js";
 import teamRoutes from "./team.routes.js";
 import * as teams from "../controllers/team.controller.js";
 import registrationRoutes from "./registration.routes.js";
+import auctionRoutes from "./auction.routes.js";
 import { changeStatusSchema, myTournamentsQuerySchema, updateTournamentSchema } from "../validators/tournament.validators.js";
 
 const router = Router();
@@ -30,6 +31,8 @@ const organizerOnly = [validate({ params: objectIdParamSchema }), loadTournament
 router.use("/:id/registrations", registrationRoutes);
 router.use("/:id/players", ...organizerOnly, playerRoutes);
 router.use("/:id/export", ...organizerOnly, exportRoutes);
+// Phase 7. Auction setup, player order and state machine are organizer-only.
+router.use("/:id/auction", ...organizerOnly, auctionRoutes);
 
 // Phase 6. Team CRUD + captains are organizer-only. my-team is for the caller's OWN team view:
 // captains and registered players of THIS tournament; anyone else gets 403 from the service.
