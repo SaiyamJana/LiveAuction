@@ -55,7 +55,7 @@ function Modal({ title, onClose, busy = false, children }: ModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay px-4 backdrop-blur-[2px] animate-fade-in"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-overlay backdrop-blur-[2px] animate-fade-in sm:items-center sm:px-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) onClose()
       }}
@@ -66,7 +66,7 @@ function Modal({ title, onClose, busy = false, children }: ModalProps) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-line bg-surface p-6 shadow-xl outline-none animate-scale-in"
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-line bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-lift outline-none animate-slide-up sm:rounded-xl sm:p-6 sm:animate-scale-in"
       >
         <h2 id={titleId} className="text-lg font-semibold text-fg">
           {title}

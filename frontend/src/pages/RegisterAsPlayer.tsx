@@ -202,6 +202,7 @@ function RegisterAsPlayer() {
         <MyRegistrationCard
           registration={registration}
           tournamentName={t.name}
+          player={mine.player}
           registrationOpen={mine.registrationOpen}
           closedReason={mine.closedReason}
           onEdit={() => {

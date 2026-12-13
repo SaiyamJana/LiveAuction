@@ -11,6 +11,9 @@ export interface IPlayer {
   status: PlayerStatus;
   teamId: Types.ObjectId | null;
   soldPrice: number | null;
+  // Set when the organizer withdraws the player. The PlayerRegistration stays "accepted":
+  // acceptance and a later withdrawal are separate events, and the registration is history.
+  withdrawnAt?: Date | null;
 }
 
 const schema = new Schema<IPlayer>(
@@ -27,6 +30,7 @@ const schema = new Schema<IPlayer>(
     status: { type: String, enum: PLAYER_STATUSES, default: "pending", required: true },
     teamId: { type: Schema.Types.ObjectId, ref: "Team", default: null },
     soldPrice: { type: Number, default: null, min: 0 },
+    withdrawnAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

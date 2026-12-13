@@ -83,7 +83,7 @@ function RegistrationReviewDrawer({ tournamentId, registration: r, canDecide, pl
         title={r.displayName}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={r.status} /> <span className="text-xs text-subtle">Submitted {formatDateTime(r.submittedAt)}</span>
+            <StatusBadge status={r.status} /> {r.playerStatus === 'withdrawn' && <span className=" rounded-full border border-line-strong bg-surface-2 px-2 py-0.5 text-[11px] font-semibold text-muted" title="Accepted, then withdrawn by the organizer">Withdrawn</span>} <span className="text-xs text-subtle">Submitted {formatDateTime(r.submittedAt)}</span>
           </span>
         }
         onClose={onClose}

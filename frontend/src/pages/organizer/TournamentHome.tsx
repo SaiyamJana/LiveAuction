@@ -28,10 +28,7 @@ const TABS: TabDef[] = [
   { label: 'Overview', path: '', end: true },
   { label: 'Registrations', path: 'registrations' },
   { label: 'Players', path: 'players' },
-  { label: 'Teams' },
-  { label: 'Auction' },
-  { label: 'Matches' },
-  { label: 'Standings' },
+  { label: 'Teams', path: 'teams' },
   { label: 'Settings', path: 'settings' },
 ]
 
@@ -65,7 +62,7 @@ function TournamentHome() {
         <Skeleton className="mt-6 h-9 w-80 max-w-full" />
         <Skeleton className="mt-3 h-4 w-64" />
         <Skeleton className="mt-8 h-10 w-full" />
-        <Skeleton className="mt-6 h-64 w-full rounded-2xl" />
+        <Skeleton className="mt-6 h-64 w-full rounded-xl" />
       </section>
     )
   }
@@ -91,16 +88,16 @@ function TournamentHome() {
     <section>
       <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-sm text-subtle">
         <Link to="/dashboard/organizer" className="transition-colors hover:text-fg">
-          My tournaments
+          Organized tournaments
         </Link>
         <ChevronRightIcon width={14} height={14} />
         <span className="max-w-[16rem] truncate font-medium text-fg">{tournament.name}</span>
       </nav>
 
-      <header className="mt-5 animate-fade-up">
+      <header className="mt-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-3xl font-extrabold wrap-break-words">{tournament.name}</h1>
+            <h1 className="text-2xl font-bold break-words sm:text-[28px]">{tournament.name}</h1>
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-subtle">
               <TournamentStatusBadge status={tournament.status} size="lg" />
               <span className="inline-flex items-center gap-1.5">
@@ -112,14 +109,14 @@ function TournamentHome() {
           </div>
         </div>
 
-        <div className="mt-6 rounded-2xl border border-line bg-surface p-5 shadow-card">
+        <div className="mt-6 rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5">
           <p className="mb-3 text-xs font-semibold tracking-widest text-subtle uppercase">Lifecycle</p>
           <LifecycleControls tournament={tournament} onChange={onTournamentChange} />
         </div>
       </header>
 
-      <div className="mt-8 border-b border-line">
-        <div className="-mb-px flex gap-1 overflow-x-auto" role="tablist" aria-label="Tournament sections">
+      <div className="sticky top-14 z-20 -mx-4 mt-6 border-b border-line bg-bg/95 px-4 backdrop-blur sm:-mx-6 sm:px-6">
+        <div className="-mb-px flex gap-1 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Tournament sections">
           {TABS.map((tab) =>
             tab.path === undefined ? (
               <span
@@ -151,7 +148,7 @@ function TournamentHome() {
         </div>
       </div>
 
-      <div key={location.pathname} className="mt-8 animate-fade-up">
+      <div key={location.pathname} className="mt-6">
         <Outlet context={context} />
       </div>
     </section>

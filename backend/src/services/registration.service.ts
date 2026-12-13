@@ -1,9 +1,9 @@
 import mongoose from "mongoose";
 import type { Types, UpdateQuery } from "mongoose";
-import { PlayerRegistration, User } from "../models/index.js";
+import { Player, PlayerRegistration, User } from "../models/index.js";
 import type { IPlayerRegistration } from "../models/PlayerRegistration.js";
 import type { TournamentDoc } from "../middleware/tournamentAccess.js";
-import type { AccountType, RegistrationStatus } from "../types/enums.js";
+import type { AccountType, PlayerStatus, RegistrationStatus } from "../types/enums.js";
 import { ApiError } from "../utils/ApiError.js";
 import { isDuplicateKeyError } from "../utils/dbErrors.js";
 import type { DecisionBody, RegistrationBody, RegistrationListQuery } from "../validators/registration.validators.js";
@@ -33,6 +33,9 @@ export interface RegistrationDto {
 // The organizer's view adds who submitted it.
 export interface OrganizerRegistrationDto extends RegistrationDto {
   username: string | null; // null when the user deleted their account
+  // Status of the Player created on acceptance (null for pending/rejected). Lets the organizer
+  // see that an accepted registration was later withdrawn, without rewriting the registration.
+  playerStatus: PlayerStatus | null;
 }
 
 export function toRegistrationDto(r: RegistrationDoc): RegistrationDto {
@@ -155,9 +158,14 @@ export async function resubmitRegistration(t: TournamentDoc, userId: string, inp
 // ---- Organizer: list ---------------------------------------------------------------------
 async function attachUsernames(docs: RegistrationDoc[]): Promise<OrganizerRegistrationDto[]> {
   const ids = [...new Set(docs.map((d) => String(d.userId)))];
-  const users = ids.length ? await User.find({ _id: { $in: ids } }).select("username").lean<{ _id: Types.ObjectId; username: string }[]>() : [];
+  const regIds = docs.map((d) => d._id);
+  const [users, players] = await Promise.all([
+    ids.length ? User.find({ _id: { $in: ids } }).select("username").lean<{ _id: Types.ObjectId; username: string }[]>() : [],
+    regIds.length ? Player.find({ registrationId: { $in: regIds } }).select("registrationId status").lean<{ registrationId: Types.ObjectId; status: PlayerStatus }[]>() : [],
+  ]);
   const nameById = new Map(users.map((u) => [String(u._id), u.username]));
-  return docs.map((d) => ({ ...toRegistrationDto(d), username: nameById.get(String(d.userId)) ?? null }));
+  const playerByReg = new Map(players.map((p) => [String(p.registrationId), p.status]));
+  return docs.map((d) => ({ ...toRegistrationDto(d), username: nameById.get(String(d.userId)) ?? null, playerStatus: playerByReg.get(String(d._id)) ?? null }));
 }
 
 export async function listRegistrations(tournamentId: Types.ObjectId, query: RegistrationListQuery) {

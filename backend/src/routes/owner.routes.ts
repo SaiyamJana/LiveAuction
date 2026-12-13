@@ -1,9 +1,11 @@
 import { Router } from "express";
 import * as ownerRequests from "../controllers/ownerRequest.controller.js";
+import * as ownerTournaments from "../controllers/ownerTournament.controller.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { validate } from "../middleware/validate.js";
 import { objectIdParamSchema } from "../validators/common.validators.js";
 import { decisionBodySchema, ownerRequestsQuerySchema } from "../validators/tournamentRequest.validators.js";
+import { deleteTournamentBodySchema, ownerTournamentsQuerySchema } from "../validators/ownerTournament.validators.js";
 
 const router = Router();
 
@@ -21,6 +23,14 @@ router.patch(
   "/tournament-requests/:id/decision",
   validate({ params: objectIdParamSchema, body: decisionBodySchema }),
   ownerRequests.decideRequest
+);
+
+// All tournaments on the platform + permanent deletion (frees storage for old tournaments).
+router.get("/tournaments", validate({ query: ownerTournamentsQuerySchema }), ownerTournaments.listTournaments);
+router.delete(
+  "/tournaments/:id",
+  validate({ params: objectIdParamSchema, body: deleteTournamentBodySchema }),
+  ownerTournaments.deleteTournament
 );
 
 export default router;

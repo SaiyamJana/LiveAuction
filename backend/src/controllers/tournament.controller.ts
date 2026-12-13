@@ -1,4 +1,6 @@
-import { Tournament } from "../models/index.js";
+import type { Types } from "mongoose";
+import { Player, PlayerRegistration, Team, Tournament } from "../models/index.js";
+import type { PlayerStatus, RegistrationStatus } from "../types/enums.js";
 import type { TournamentDoc } from "../middleware/tournamentAccess.js";
 import { getValidated } from "../middleware/validate.js";
 import { areSettingsLocked, changeTournamentStatus, getNextActions } from "../services/tournamentLifecycle.js";
@@ -74,6 +76,63 @@ export const listMyTournaments = asyncHandler(async (req, res) => {
   res.status(200).json({ tournaments: items.map(toTournamentSummaryDto), page, limit, total, hasMore: page * limit < total });
 });
 
+// GET /api/tournaments/participating?page=&limit=
+// Tournaments the caller REGISTERED for as a player (any registration status). Separate from
+// /mine (tournaments the caller organizes) so the meaning of /mine never changes.
+export const listParticipatingTournaments = asyncHandler(async (req, res) => {
+  const { page, limit } = getValidated<MyTournamentsQuery>(res, "query");
+  const userId = req.user!.id;
+  const filter = { userId };
+
+  const [regs, total] = await Promise.all([
+    PlayerRegistration.find(filter)
+      .select("tournamentId displayName status wantsCaptain createdAt updatedAt")
+      .sort({ updatedAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean<{ _id: Types.ObjectId; tournamentId: Types.ObjectId; displayName: string; status: RegistrationStatus; wantsCaptain: boolean; createdAt: Date; updatedAt: Date }[]>(),
+    PlayerRegistration.countDocuments(filter),
+  ]);
+
+  const tournamentIds = regs.map((r) => r.tournamentId);
+  const [tournaments, players, captainTeams] = await Promise.all([
+    tournamentIds.length
+      ? Tournament.find({ _id: { $in: tournamentIds } }).select("name slug description visibility status tournament_timeline createdAt updatedAt").lean<TournamentDoc[]>()
+      : [],
+    tournamentIds.length
+      ? Player.find({ userId, tournamentId: { $in: tournamentIds } }).select("tournamentId status teamId withdrawnAt").lean<{ tournamentId: Types.ObjectId; status: PlayerStatus; teamId: Types.ObjectId | null; withdrawnAt?: Date | null }[]>()
+      : [],
+    tournamentIds.length
+      ? Team.find({ captainUserId: userId, tournamentId: { $in: tournamentIds } }).select("tournamentId name shortCode").lean<{ _id: Types.ObjectId; tournamentId: Types.ObjectId; name: string; shortCode: string }[]>()
+      : [],
+  ]);
+  const teamIds = players.filter((p) => p.teamId && p.status !== "withdrawn").map((p) => p.teamId!);
+  const memberTeams = teamIds.length ? await Team.find({ _id: { $in: teamIds } }).select("name shortCode").lean<{ _id: Types.ObjectId; name: string; shortCode: string }[]>() : [];
+
+  const tById = new Map(tournaments.map((t) => [String(t._id), t]));
+  const pByT = new Map(players.map((p) => [String(p.tournamentId), p]));
+  const capByT = new Map(captainTeams.map((c) => [String(c.tournamentId), c]));
+  const teamById = new Map(memberTeams.map((x) => [String(x._id), x]));
+
+  const items = regs
+    .filter((r) => tById.has(String(r.tournamentId)))
+    .map((r) => {
+      const t = tById.get(String(r.tournamentId))!;
+      const p = pByT.get(String(r.tournamentId));
+      const cap = capByT.get(String(r.tournamentId));
+      const team = cap ?? (p?.teamId && p.status !== "withdrawn" ? teamById.get(String(p.teamId)) : undefined);
+      return {
+        tournament: toTournamentSummaryDto(t),
+        registration: { id: String(r._id), displayName: r.displayName, status: r.status, submittedAt: r.createdAt, updatedAt: r.updatedAt },
+        player: p ? { status: p.status, withdrawnAt: p.withdrawnAt ?? null } : null,
+        isCaptain: !!cap,
+        team: team ? { id: String(team._id), name: team.name, shortCode: team.shortCode } : null,
+      };
+    });
+
+  res.status(200).json({ items, page, limit, total, hasMore: page * limit < total });
+});
+
 // GET /api/tournaments/:id   (organizer only; loadTournament + requireOrganizer run first)
 export const getTournament = asyncHandler(async (req, res) => {
   res.status(200).json({ tournament: await toTournamentDetailDto(req.tournament!) });
@@ -143,6 +202,17 @@ export const updateTournament = asyncHandler(async (req, res) => {
       errors.push({
         field: `tournament_timeline.${sequence[i]}`,
         message: rule?.message ?? `This date must not be before ${sequence[i - 1]}`,
+      });
+    }
+  }
+
+  // Phase 6: totalTeams can never drop below the number of teams already created.
+  if (body.teamConfig?.totalTeams !== undefined) {
+    const existingTeams = await Team.countDocuments({ tournamentId: t._id });
+    if (body.teamConfig.totalTeams < existingTeams) {
+      errors.push({
+        field: "teamConfig.totalTeams",
+        message: `This tournament already has ${existingTeams} teams. Delete teams first or choose at least ${existingTeams}.`,
       });
     }
   }

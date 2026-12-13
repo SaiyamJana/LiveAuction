@@ -1,4 +1,5 @@
 import { api } from './client.ts'
+import type { PlayerStatus, RegistrationStatus } from './registrations.ts'
 
 export type TournamentStatus =
   | 'draft'
@@ -55,7 +56,22 @@ export interface UpdateTournamentInput {
   tournament_timeline?: Partial<Record<keyof Timeline, string | null>>
 }
 
+// A tournament the user registered for as a player (My Tournaments).
+export interface ParticipatingItem {
+  tournament: TournamentSummary
+  registration: { id: string; displayName: string; status: RegistrationStatus; submittedAt: string; updatedAt: string }
+  player: { status: PlayerStatus; withdrawnAt: string | null } | null
+  isCaptain: boolean
+  team: { id: string; name: string; shortCode: string } | null
+}
+
 export const tournamentsApi = {
+  participating: (page: number, limit: number, signal?: AbortSignal) =>
+    api.get<{ items: ParticipatingItem[]; page: number; limit: number; total: number; hasMore: boolean }>(
+      `/api/tournaments/participating?page=${page}&limit=${limit}`,
+      signal,
+    ),
+
   mine: (page: number, limit: number, signal?: AbortSignal) =>
     api.get<{ tournaments: TournamentSummary[]; page: number; limit: number; total: number; hasMore: boolean }>(
       `/api/tournaments/mine?page=${page}&limit=${limit}`,

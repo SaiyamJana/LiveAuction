@@ -40,7 +40,7 @@ function NotificationBell() {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
-        className="relative rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+        className="relative flex h-10 w-10 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
       >
         <BellIcon />
         {unreadCount > 0 && (
@@ -53,7 +53,7 @@ function NotificationBell() {
       {open && (
         <div
           id={panelId}
-          className="absolute right-0 z-40 mt-2 w-88 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line bg-surface shadow-xl"
+          className="fixed inset-x-3 top-16 z-40 overflow-hidden rounded-xl border border-line bg-surface shadow-lift sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96"
         >
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <h2 className="text-sm font-semibold text-fg">Notifications</h2>
@@ -69,7 +69,7 @@ function NotificationBell() {
             </div>
           )}
 
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-[min(24rem,70vh)] overflow-y-auto">
             {status === 'loading' && <p className="px-4 py-8 text-center text-sm text-muted">Loading notifications...</p>}
 
             {status === 'error' && (

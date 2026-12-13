@@ -93,6 +93,7 @@ function RegistrationPanel({ tournament }: { tournament: PublicTournamentDetail 
         <MyRegistrationCard
           registration={mine.registration}
           tournamentName={tournament.name}
+          player={mine.player}
           registrationOpen={mine.registrationOpen}
           closedReason={mine.closedReason}
           compact

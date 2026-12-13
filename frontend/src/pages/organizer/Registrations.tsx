@@ -167,7 +167,7 @@ function Registrations() {
                       <p className="text-xs text-subtle">{countryName(r.contactCountry)}</p>
                     </td>
                     <td className="px-3 py-3.5 whitespace-nowrap text-muted">{formatDate(r.submittedAt)}</td>
-                    <td className="px-5 py-3.5"><StatusBadge key={r.status} status={r.status} /></td>
+                    <td className="px-5 py-3.5 whitespace-nowrap"><StatusBadge key={r.status} status={r.status} /> {r.playerStatus === 'withdrawn' && <span className="ml-1.5 rounded-full border border-line-strong bg-surface-2 px-2 py-0.5 text-[11px] font-semibold text-muted" title="Accepted, then withdrawn by the organizer">Withdrawn</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -182,7 +182,7 @@ function Registrations() {
                         <p className="truncate font-semibold">{r.displayName}</p>
                         <p className="truncate text-xs text-subtle">{r.actualName}</p>
                       </div>
-                      <StatusBadge status={r.status} />
+                      <span className="flex flex-wrap items-center gap-1"><StatusBadge status={r.status} /> {r.playerStatus === 'withdrawn' && <span className="ml-1.5 rounded-full border border-line-strong bg-surface-2 px-2 py-0.5 text-[11px] font-semibold text-muted" title="Accepted, then withdrawn by the organizer">Withdrawn</span>}</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                       <AccountTypeChip type={r.accountType} />

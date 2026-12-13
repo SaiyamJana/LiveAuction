@@ -1,33 +1,40 @@
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
+import PageHeader from '../components/layout/PageHeader.tsx'
+import { ArrowRightIcon, InboxIcon, PlusIcon, SettingsIcon, TrophyIcon, UsersIcon } from '../components/ui/icons.tsx'
 import { useAuth } from '../context/auth-context.ts'
 
+const LINKS = [
+  { to: '/me/tournaments', icon: TrophyIcon, title: 'My Tournaments', text: 'Tournaments you registered for and your status in each.' },
+  { to: '/my-team', icon: UsersIcon, title: 'My Team', text: 'Your team, squad and purse in each tournament.' },
+  { to: '/dashboard/organizer', icon: SettingsIcon, title: 'Organized tournaments', text: 'Manage registrations, players, teams and settings.' },
+  { to: '/request-tournament', icon: PlusIcon, title: 'Request a tournament', text: 'Ask the platform owner for permission to organize one.' },
+  { to: '/my-requests', icon: InboxIcon, title: 'My requests', text: 'Track decisions or withdraw a pending request.' },
+]
+
+// Account overview for normal users. The owner has its own admin overview.
 function Dashboard() {
   const { user } = useAuth()
+  if (user?.role === 'owner') return <Navigate to="/owner" replace />
 
   return (
     <section>
-      <h1 className="text-3xl font-bold">Dashboard</h1>
-      <p className="mt-4 text-muted">
-        Welcome, <span className="font-semibold text-fg">{user?.username}</span>.
-      </p>
-      <p className="mt-2 text-sm text-subtle">Signed in as {user?.email} ({user?.role}).</p>
-
-      {user?.role === 'user' && (
-        <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <Link to="/dashboard/organizer" className="rounded-xl border border-line bg-surface p-5 shadow-sm hover:border-primary">
-            <p className="font-semibold">My tournaments</p>
-            <p className="mt-1 text-sm text-muted">Manage the tournaments you organize.</p>
+      <PageHeader title={`Welcome, ${user?.username ?? ''}`} description={`Signed in as ${user?.email ?? ''}`} />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {LINKS.map(({ to, icon: Icon, title, text }) => (
+          <Link key={to} to={to} className="group flex gap-4 rounded-xl border border-line bg-surface p-5 shadow-card transition-colors hover:border-primary/40">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+              <Icon width={20} height={20} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center justify-between font-semibold">
+                {title}
+                <ArrowRightIcon width={16} height={16} className="text-subtle transition-transform group-hover:translate-x-0.5" />
+              </span>
+              <span className="mt-1 block text-sm text-muted">{text}</span>
+            </span>
           </Link>
-          <Link to="/request-tournament" className="rounded-xl border border-line bg-surface p-5 shadow-sm hover:border-primary">
-            <p className="font-semibold">Request a tournament</p>
-            <p className="mt-1 text-sm text-muted">Ask the owner for permission to organize one.</p>
-          </Link>
-          <Link to="/my-requests" className="rounded-xl border border-line bg-surface p-5 shadow-sm hover:border-primary">
-            <p className="font-semibold">My requests</p>
-            <p className="mt-1 text-sm text-muted">Track decisions or withdraw a pending request.</p>
-          </Link>
-        </div>
-      )}
+        ))}
+      </div>
     </section>
   )
 }

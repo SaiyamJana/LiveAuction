@@ -8,12 +8,16 @@ function ProtectedRoute() {
   const location = useLocation()
 
   if (loading) {
-    return <p className="text-center text-muted">Loading...</p>
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center" aria-busy="true" aria-label="Loading">
+        <span className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-primary" />
+      </div>
+    )
   }
 
   if (!user) {
-    // Remember where the visitor wanted to go, so login can send them back.
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    // Remember where the visitor wanted to go (including the query), so login can send them back.
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
 
   return <Outlet />

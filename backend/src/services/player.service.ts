@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import type { ClientSession, Types } from "mongoose";
 import { Player, PlayerRegistration, Team } from "../models/index.js";
 import type { IPlayer } from "../models/Player.js";
@@ -6,6 +7,7 @@ import type { AccountType, PlayerStatus } from "../types/enums.js";
 import { ApiError } from "../utils/ApiError.js";
 import type { PlayerListQuery } from "../validators/registration.validators.js";
 import type { RegistrationDoc } from "./registration.service.js";
+import { createNotification } from "./notification.service.js";
 
 export type PlayerDoc = IPlayer & { _id: Types.ObjectId; createdAt: Date; updatedAt: Date };
 
@@ -18,6 +20,7 @@ export interface PlayerDto {
   status: PlayerStatus;
   team: { id: string; name: string; shortCode: string } | null;
   soldPrice: number | null;
+  withdrawnAt: Date | null;
   createdAt: Date;
 }
 
@@ -107,6 +110,7 @@ export async function listPlayers(tournamentId: Types.ObjectId, query: PlayerLis
       status: p.status,
       team: team ? { id: String(team._id), name: team.name, shortCode: team.shortCode } : null,
       soldPrice: p.soldPrice,
+      withdrawnAt: p.withdrawnAt ?? null,
       createdAt: p.createdAt,
     };
   });
@@ -116,22 +120,80 @@ export async function listPlayers(tournamentId: Types.ObjectId, query: PlayerLis
 
 // Organizer withdraws a player (for example, the person dropped out).
 // Allowed for pending and unsold players only; sold players are part of a team.
+//
+// Source of truth: Player.status ("withdrawn") + Player.withdrawnAt. The PlayerRegistration is
+// deliberately left "accepted": it records that the application was accepted, which is still true.
+// Every player-facing view reads the Player status to show the withdrawal.
 export async function withdrawPlayer(tournament: TournamentDoc, playerId: string): Promise<PlayerDoc> {
   if (tournament.status === "completed" || tournament.status === "cancelled") {
     throw new ApiError(409, `Players cannot be changed in a ${tournament.status} tournament`);
   }
 
-  // Atomic "eligible -> withdrawn": the filter carries both ownership (tournamentId)
-  // and the allowed current statuses, so a concurrent sale or second click cannot slip through.
-  const updated = await Player.findOneAndUpdate(
-    { _id: playerId, tournamentId: tournament._id, status: { $in: ["pending", "unsold"] } },
-    { $set: { status: "withdrawn" } },
-    { new: true }
-  ).lean<PlayerDoc>();
-  if (updated) return updated;
+  const current = await Player.findOne({ _id: playerId, tournamentId: tournament._id }).select("status userId").lean<{ status: PlayerStatus; userId: Types.ObjectId }>();
+  if (!current) throw new ApiError(404, "Player not found in this tournament");
+  if (current.status === "sold") throw new ApiError(409, "A sold player cannot be withdrawn");
+  if (current.status === "withdrawn") throw new ApiError(409, "This player has already been withdrawn");
 
-  const existing = await Player.findOne({ _id: playerId, tournamentId: tournament._id }).select("status").lean<{ status: PlayerStatus }>();
-  if (!existing) throw new ApiError(404, "Player not found in this tournament");
-  if (existing.status === "sold") throw new ApiError(409, "A sold player cannot be withdrawn");
-  throw new ApiError(409, "This player has already been withdrawn");
+  // A captain must be replaced first, otherwise a withdrawn player would still lead a team.
+  const captainOf = await Team.findOne({ tournamentId: tournament._id, captainUserId: current.userId }).select("name").lean<{ name: string }>();
+  if (captainOf) {
+    throw new ApiError(409, `This player is captain of ${captainOf.name}. Remove or change the captain in Teams before withdrawing them.`);
+  }
+
+  const session = await mongoose.startSession();
+  try {
+    const holder: { player?: PlayerDoc } = {};
+    await session.withTransaction(async () => {
+      holder.player = undefined;
+      // Atomic "eligible -> withdrawn": the filter carries ownership (tournamentId) and the allowed
+      // current statuses, so a concurrent sale or a second click cannot slip through.
+      const updated = await Player.findOneAndUpdate(
+        { _id: playerId, tournamentId: tournament._id, status: { $in: ["pending", "unsold"] } },
+        { $set: { status: "withdrawn", withdrawnAt: new Date() } },
+        { new: true, session }
+      ).lean<PlayerDoc>();
+      if (!updated) throw new ApiError(409, "This player changed while withdrawing. Refresh and try again.");
+
+      // Re-check captaincy inside the transaction (a captain may have been assigned meanwhile).
+      const nowCaptain = await Team.exists({ tournamentId: tournament._id, captainUserId: updated.userId }).session(session);
+      if (nowCaptain) throw new ApiError(409, "This player was just made a captain. Change the captain in Teams first.");
+
+      await createNotification(
+        updated.userId,
+        "player_withdrawn",
+        `You have been withdrawn from the player pool of "${tournament.name}" by the organizer.`,
+        session
+      );
+      holder.player = updated;
+    });
+    if (!holder.player) throw new Error("Withdrawal did not complete");
+    return holder.player;
+  } finally {
+    await session.endSession();
+  }
+}
+
+// What a player sees about their own Player record (null until the registration is accepted).
+export interface MyPlayerDto {
+  id: string;
+  status: PlayerStatus;
+  withdrawnAt: Date | null;
+  soldPrice: number | null;
+  team: { id: string; name: string; shortCode: string } | null;
+}
+
+export async function findMyPlayer(tournamentId: Types.ObjectId, userId: string): Promise<MyPlayerDto | null> {
+  const p = await Player.findOne({ tournamentId, userId }).lean<PlayerDoc>();
+  if (!p) return null;
+  // A withdrawn player is never shown as a team member, whatever teamId says.
+  const team = p.teamId && p.status !== "withdrawn"
+    ? await Team.findOne({ _id: p.teamId, tournamentId }).select("name shortCode").lean<{ _id: Types.ObjectId; name: string; shortCode: string }>()
+    : null;
+  return {
+    id: String(p._id),
+    status: p.status,
+    withdrawnAt: p.withdrawnAt ?? null,
+    soldPrice: p.status === "sold" ? p.soldPrice : null,
+    team: team ? { id: String(team._id), name: team.name, shortCode: team.shortCode } : null,
+  };
 }

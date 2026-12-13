@@ -28,7 +28,7 @@ function nextDate(t: TournamentSummary): { label: string; value: string } | null
 
 function CardSkeleton() {
   return (
-    <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
+    <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
       <div className="flex items-start justify-between gap-3">
         <Skeleton className="h-5 w-40" />
         <Skeleton className="h-5 w-20 rounded-full" />
@@ -50,12 +50,12 @@ function MyTournaments() {
   return (
     <section>
       <div className="animate-fade-up">
-        <p className="text-xs font-semibold tracking-widest text-primary uppercase">Organizer</p>
-        <h1 className="mt-1 text-3xl font-extrabold">My tournaments</h1>
-        <p className="mt-2 max-w-2xl text-muted">Tournaments you organize. Open one to configure it, move it through its lifecycle and share it with players.</p>
+        <p className="text-xs font-semibold tracking-wider text-primary uppercase">Organizer dashboard</p>
+        <h1 className="mt-1 text-2xl font-bold sm:text-[28px]">Organized tournaments</h1>
+        <p className="mt-1.5 max-w-2xl text-sm text-muted sm:text-[15px]">Tournaments you organize. Open one to configure it, move it through its lifecycle and share it with players.</p>
       </div>
 
-      <div className="mt-8">
+      <div className="mt-6">
         {status === 'loading' && (
           <div className="grid gap-5 sm:grid-cols-2" aria-busy="true" aria-label="Loading tournaments">
             {[0, 1, 2, 3].map((n) => (
@@ -76,8 +76,8 @@ function MyTournaments() {
         {status === 'ready' && error && <Alert tone="error" className="mb-4">{error}</Alert>}
 
         {status === 'ready' && items.length === 0 && (
-          <div className="animate-fade-up rounded-2xl border border-dashed border-line-strong bg-surface px-6 py-16 text-center">
-            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+          <div className="animate-fade-up rounded-xl border border-dashed border-line-strong bg-surface px-6 py-16 text-center">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-primary-soft text-primary">
               <TrophyIcon width={26} height={26} />
             </span>
             <h2 className="mt-5 text-lg font-semibold">You don't organize any tournaments yet</h2>
@@ -99,7 +99,7 @@ function MyTournaments() {
                 <li key={t.id} className="animate-fade-up" style={{ animationDelay: `${Math.min(index, 8) * 50}ms` }}>
                   <Link
                     to={`/dashboard/organizer/tournaments/${t.id}`}
-                    className="group flex h-full flex-col rounded-2xl border border-line bg-surface p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    className="group flex h-full flex-col rounded-xl border border-line bg-surface p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <h2 className="min-w-0 text-lg leading-snug font-bold break-words">{t.name}</h2>

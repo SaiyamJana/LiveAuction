@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { RegistrationDto, RegistrationStatus } from '../api/registrations.ts'
+import type { MyPlayerDto, RegistrationDto, RegistrationStatus } from '../api/registrations.ts'
 import { countryName } from '../data/countries.ts'
-import { formatDateTime, timeAgo } from '../utils/format.ts'
+import { formatDate, formatDateTime, timeAgo } from '../utils/format.ts'
 import Button from './ui/Button.tsx'
 import Collapsible from './ui/Collapsible.tsx'
 import { AccountTypeChip, VerifiedBadge } from './ui/AccountBadges.tsx'
@@ -20,6 +20,16 @@ interface MyRegistrationCardProps {
   // Short version for the public tournament page; links to `detailsTo` for everything else.
   compact?: boolean
   detailsTo?: string
+  // The Player record created on acceptance. Its status (e.g. withdrawn) overrides the
+  // "accepted" headline, because withdrawal happens after acceptance.
+  player?: MyPlayerDto | null
+}
+
+const WITHDRAWN_VIEW = {
+  icon: <XCircleIcon width={22} height={22} />,
+  tone: 'bg-surface-2 text-muted',
+  title: 'Withdrawn',
+  body: 'Your registration was accepted, but the organizer later withdrew you from the player pool. You will not take part in the auction.',
 }
 
 const VIEW: Record<RegistrationStatus, { icon: ReactNode; tone: string; title: string; body: string }> = {
@@ -54,13 +64,18 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 
 // The player's own view of their application. One component for every state; when the status
 // changes (for example after a resubmission) it re-plays a short entrance animation.
-function MyRegistrationCard({ registration: r, tournamentName, registrationOpen, closedReason, onEdit, compact = false, detailsTo }: MyRegistrationCardProps) {
+function MyRegistrationCard({ registration: r, tournamentName, registrationOpen, closedReason, onEdit, compact = false, detailsTo, player }: MyRegistrationCardProps) {
   const [showDetails, setShowDetails] = useState(!compact)
-  const view = VIEW[r.status]
+  const withdrawn = r.status === 'accepted' && player?.status === 'withdrawn'
+  const view = withdrawn
+    ? { ...WITHDRAWN_VIEW, body: WITHDRAWN_VIEW.body + (player?.withdrawnAt ? ` (Withdrawn on ${formatDate(player.withdrawnAt)}.)` : '') }
+    : r.status === 'accepted' && player?.team
+      ? { ...VIEW.accepted, title: `In ${player.team.name}`, body: `You were bought by ${player.team.name} (${player.team.shortCode}). Open My Team to see your squad.` }
+      : VIEW[r.status]
   const canEdit = r.status === 'rejected' && !!onEdit
 
   return (
-    <article key={r.status} aria-label="Your registration" className="animate-status-pop overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+    <article key={withdrawn ? "withdrawn" : r.status} aria-label="Your registration" className="animate-status-pop overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
       <div className={`flex items-start gap-4 px-5 py-5 sm:px-6 ${view.tone}`}>
         <span className="mt-0.5 shrink-0 rounded-xl bg-surface/70 p-2">{view.icon}</span>
         <div className="min-w-0 flex-1">

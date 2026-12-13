@@ -8,7 +8,7 @@ import {
   resubmitRegistration,
   toRegistrationDto,
 } from "../services/registration.service.js";
-import { toPlayerSummaryDto } from "../services/player.service.js";
+import { findMyPlayer, toPlayerSummaryDto } from "../services/player.service.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import type {
   DecisionBody,
@@ -33,10 +33,12 @@ export const create = asyncHandler(async (req, res) => {
 // 200 with registration: null when the user has not registered (not an error).
 export const getMine = asyncHandler(async (req, res) => {
   const t = req.tournament!;
-  const registration = await findMyRegistration(t._id, req.user!.id);
+  const [registration, player] = await Promise.all([findMyRegistration(t._id, req.user!.id), findMyPlayer(t._id, req.user!.id)]);
   const window = getRegistrationWindow(t);
   res.status(200).json({
     registration: registration ? toRegistrationDto(registration) : null,
+    // The player record (status, team, withdrawal). null until the registration is accepted.
+    player: registration ? player : null,
     registrationOpen: window.open,
     closedReason: window.reason,
     isOrganizer: String(t.organizer_id) === req.user!.id,

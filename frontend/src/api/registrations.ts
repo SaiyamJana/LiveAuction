@@ -22,6 +22,17 @@ export interface RegistrationDto {
 
 export interface OrganizerRegistrationDto extends RegistrationDto {
   username: string | null // null when the player deleted their account
+  // Status of the Player created on acceptance; null for pending/rejected registrations.
+  playerStatus: PlayerStatus | null
+}
+
+// The caller's own Player record (null until the registration is accepted).
+export interface MyPlayerDto {
+  id: string
+  status: PlayerStatus
+  withdrawnAt: string | null
+  soldPrice: number | null
+  team: { id: string; name: string; shortCode: string } | null
 }
 
 // What the player may send. userId, status and isVerified are never part of it.
@@ -36,6 +47,7 @@ export interface RegistrationInput {
 
 export interface MyRegistrationResponse {
   registration: RegistrationDto | null
+  player: MyPlayerDto | null
   registrationOpen: boolean
   closedReason: string | null
   isOrganizer: boolean
@@ -60,6 +72,7 @@ export interface PlayerDto {
   status: PlayerStatus
   team: { id: string; name: string; shortCode: string } | null
   soldPrice: number | null
+  withdrawnAt: string | null
   createdAt: string
 }
 
