@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import app from './app.js';
+import { initSocket } from './socket/index.js';
 import { connectDB } from './config/database.js';
 import { assertAuthConfig } from './utils/jwt.js';
 
@@ -17,6 +18,8 @@ async function startServer(): Promise<void> {
     const server = app.listen(PORT, () => {
       console.log(`Backend running at ${URL}:${PORT}`);
     });
+
+    initSocket(server);
 
     // For example: port 5000 is already used by another program.
     server.on('error', (error) => {

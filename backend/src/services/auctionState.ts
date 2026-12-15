@@ -4,6 +4,7 @@ import { Auction, Player, Team, Tournament } from "../models/index.js";
 import type { IAuction } from "../models/Auction.js";
 import type { TournamentDoc } from "../middleware/tournamentAccess.js";
 import type { AuctionStatus, NotificationType } from "../types/enums.js";
+import { broadcast } from "../socket/index.js";
 import { ApiError } from "../utils/ApiError.js";
 import { createNotification } from "./notification.service.js";
 import { syncTeamPurses } from "./team.service.js";
@@ -97,7 +98,7 @@ export async function changeAuctionStatus(tournament: TournamentDoc, target: Auc
         throw new ApiError(409, `The auction cannot be changed when the tournament is ${t.status.replace(/_/g, " ")}`);
       }
 
-      const auction = await Auction.findOne({ tournamentId: t._id }).select("status purseDetails").session(session).lean<IAuction>();
+      const auction = await Auction.findOne({ tournamentId: t._id }).select("status purseDetails currentPlayerId currentBidsEndAt bidRemainingMs").session(session).lean<IAuction>();
       if (!auction) throw new ApiError(422, "Save the auction configuration first");
       const from = auction.status;
       if (!TRANSITIONS[from].includes(target)) {
@@ -116,7 +117,15 @@ export async function changeAuctionStatus(tournament: TournamentDoc, target: Auc
         throw new ApiError(409, "The tournament is no longer in the auction phase");
       }
 
-      const updated = await Auction.updateOne({ tournamentId: t._id, status: from }, { $set: { status: target } }, { session });
+      if (target === "completed" && auction.currentPlayerId) throw new ApiError(409, "Finalize the current player first");
+      const clock =
+        target === "paused" && auction.currentBidsEndAt
+          ? { bidRemainingMs: Math.max(0, auction.currentBidsEndAt.getTime() - Date.now()), currentBidsEndAt: null }
+          : from === "paused" && target === "live" && auction.bidRemainingMs != null
+            ? { currentBidsEndAt: new Date(Date.now() + auction.bidRemainingMs), bidRemainingMs: null }
+            : {};
+
+      const updated = await Auction.updateOne({ tournamentId: t._id, status: from }, { $set: { status: target, ...clock } }, { session });
       if (updated.matchedCount === 0) throw new ApiError(409, "The auction was changed by someone else. Refresh and try again.");
 
       if (target === "live" && t.status !== "auction") {
@@ -134,6 +143,7 @@ export async function changeAuctionStatus(tournament: TournamentDoc, target: Auc
         }
       }
     });
+    await broadcast(String(tournament._id));
     return result;
   } finally {
     await session.endSession();

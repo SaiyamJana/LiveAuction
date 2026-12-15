@@ -14,6 +14,7 @@ export interface IAuction {
   playerOrder: AutoManual;
   // The player sequence itself lives in Player.lotNumber.
   currentBidsEndAt: Date | null; // timestamp when the current bid ends
+  bidRemainingMs: number | null; // countdown left while paused
   currentPlayerId: Types.ObjectId | null;
   currentOrder: number;
   currentAmount: number;
@@ -44,6 +45,7 @@ const schema = new Schema<IAuction>(
     ],
     playerOrder: { type: String, enum: AUTO_MANUAL, default: "auto" },
     currentBidsEndAt: { type: Date, default: null },
+    bidRemainingMs: { type: Number, default: null },
     currentPlayerId: { type: Schema.Types.ObjectId, ref: "Player", default: null },
     currentOrder: { type: Number, default: 0, min: 0 },
     currentAmount: { type: Number, default: 0, min: 0 },

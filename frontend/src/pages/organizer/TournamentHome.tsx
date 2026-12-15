@@ -98,7 +98,7 @@ function TournamentHome() {
       <header className="mt-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold break-words sm:text-[28px]">{tournament.name}</h1>
+            <h1 className="text-2xl font-bold wrap-break-word sm:text-[28px]">{tournament.name}</h1>
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-subtle">
               <TournamentStatusBadge status={tournament.status} size="lg" />
               <span className="inline-flex items-center gap-1.5">
@@ -117,7 +117,7 @@ function TournamentHome() {
       </header>
 
       <div className="sticky top-14 z-20 -mx-4 mt-6 border-b border-line bg-bg/95 px-4 backdrop-blur sm:-mx-6 sm:px-6">
-        <div className="-mb-px flex gap-1 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Tournament sections">
+        <div className="-mb-px flex gap-1 overflow-x-auto scrollbar-none" role="tablist" aria-label="Tournament sections">
           {TABS.map((tab) =>
             tab.path === undefined ? (
               <span
