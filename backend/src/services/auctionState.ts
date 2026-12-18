@@ -7,6 +7,7 @@ import type { AuctionStatus, NotificationType } from "../types/enums.js";
 import { broadcast } from "../socket/index.js";
 import { ApiError } from "../utils/ApiError.js";
 import { createNotification } from "./notification.service.js";
+import { eligibleFilter } from "./eligibility.js";
 import { syncTeamPurses } from "./team.service.js";
 
 // ---- The ONLY place that defines which auction status changes are legal ----------------------
@@ -35,13 +36,14 @@ export interface ChecklistItem {
 export async function getChecklist(t: TournamentDoc, session: ClientSession | null = null): Promise<ChecklistItem[]> {
   const auction = await Auction.findOne({ tournamentId: t._id }).session(session).lean<IAuction>();
   const teams = await Team.find({ tournamentId: t._id }).select("captainUserId squadCount").session(session).lean<{ captainUserId: unknown; squadCount?: number }[]>();
-  const players = await Player.find({ tournamentId: t._id, status: "pending" }).select("lotNumber").session(session).lean<{ lotNumber?: number }[]>();
+  const players = await Player.find(await eligibleFilter(t._id)).select("lotNumber").session(session).lean<{ lotNumber?: number }[]>();
 
   const { totalTeams = 0, minPlayers = 0, maxPlayers = 0 } = t.teamConfig ?? {};
   const configured = !!(totalTeams && minPlayers && maxPlayers && t.contact?.name && t.contact?.phone);
   const registrationDone = t.status === "registration_closed" || t.status === "auction";
   const captains = teams.filter((x) => x.captainUserId).length;
-  const required = totalTeams * minPlayers;
+  // Each captain already fills one squad slot, so the auction only needs to supply the rest.
+  const required = totalTeams * Math.max(minPlayers - 1, 0);
   const lots = players.map((p) => p.lotNumber).filter((n): n is number => typeof n === "number");
 
   const rows = auction?.bidIncrement ?? [];
@@ -136,7 +138,7 @@ export async function changeAuctionStatus(tournament: TournamentDoc, target: Auc
       // Notify captains and players once per milestone (not on resume).
       const notice = from === "paused" ? undefined : NOTICE[target];
       if (notice) {
-        const players = await Player.distinct("userId", { tournamentId: t._id, status: "pending" }).session(session);
+        const players = await Player.distinct("userId", await eligibleFilter(t._id)).session(session);
         const captains = await Team.distinct("captainUserId", { tournamentId: t._id, captainUserId: { $ne: null } }).session(session);
         for (const userId of new Set([...players, ...captains].map(String))) {
           await createNotification(userId, notice.type, `The auction for "${t.name}" ${notice.text}.`, session);
