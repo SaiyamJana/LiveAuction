@@ -7,6 +7,7 @@ import type { TournamentDoc } from "../middleware/tournamentAccess.js";
 import type { AccountType, AuctionStatus } from "../types/enums.js";
 import { ApiError } from "../utils/ApiError.js";
 import type { AuctionConfigBody, AuctionOrderBody } from "../validators/auction.validators.js";
+import { eligibleFilter } from "./eligibility.js";
 import { syncTeamPurses } from "./team.service.js";
 import { getAllowedStatuses, getChecklist } from "./auctionState.js";
 
@@ -89,7 +90,7 @@ export async function saveOrder(t: TournamentDoc, body: AuctionOrderBody) {
     }
 
     // Only "pending" players are auctioned; withdrawn players are never included.
-    const players = await Player.find({ tournamentId: t._id, status: "pending" }).select("_id").session(session).lean<{ _id: Types.ObjectId }[]>();
+    const players = await Player.find(await eligibleFilter(t._id)).select("_id").session(session).lean<{ _id: Types.ObjectId }[]>();
     const eligible = players.map((p) => String(p._id));
     if (eligible.length === 0) throw new ApiError(422, "There are no eligible players to order");
 
@@ -125,7 +126,7 @@ export async function getOverview(tournament: TournamentDoc) {
   const t = (await Tournament.findById(tournament._id).lean<TournamentDoc>()) ?? tournament;
   const [auction, players] = await Promise.all([
     Auction.findOne({ tournamentId: t._id }).lean<AuctionDoc>(),
-    Player.find({ tournamentId: t._id, status: "pending" })
+    Player.find(await eligibleFilter(t._id))
       .select("displayName registrationId lotNumber createdAt")
       .lean<{ _id: Types.ObjectId; displayName: string; registrationId: Types.ObjectId; lotNumber?: number; createdAt: Date }[]>(),
   ]);

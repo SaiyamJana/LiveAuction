@@ -28,6 +28,7 @@ import OwnerRequests from './pages/owner/OwnerRequests.tsx'
 import OwnerTournaments from './pages/owner/OwnerTournaments.tsx'
 import MyTournaments from './pages/player/MyTournaments.tsx'
 import TournamentList from './pages/public/TournamentList.tsx'
+import TournamentTeams from './pages/public/TournamentTeams.tsx'
 import LiveAuction from './pages/public/LiveAuction.tsx'
 import TournamentPublic from './pages/public/TournamentPublic.tsx'
 import MyTeamSelect from './pages/team/MyTeamSelect.tsx'
@@ -58,6 +59,7 @@ function App() {
             <Route index element={<TournamentList />} />
             <Route path="tournaments" element={<LegacyTournamentsRedirect />} />
             <Route path="t/:slug" element={<TournamentPublic />} />
+            <Route path="t/:slug/teams" element={<TournamentTeams />} />
             <Route path="live/:id" element={<LiveAuction />} />
             <Route path="login" element={<Login />} />
             <Route path="register" element={<Register />} />

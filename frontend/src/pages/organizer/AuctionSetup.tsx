@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useCallback, useEffect, useState } from 'react'
 import { auctionApi } from '../../api/auction.ts'
 import type { AuctionOverview } from '../../api/auction.ts'
@@ -63,6 +64,11 @@ function AuctionSetup() {
         <h2 className="text-2xl font-bold">Auction setup</h2>
         <p className="mt-1 text-sm text-muted">Configure the auction, set the player order, then control its status.</p>
       </div>
+      {data.auction && (
+        <Link to={`/live/${tournament.id}`} className="inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover">
+          Open live auction
+        </Link>
+      )}
       <AuctionStatusPanel tournamentId={tournament.id} data={data} onChange={onStatusChange} onRefresh={() => load()} />
       {/* The key resets the form only when the saved configuration changes. */}
       <AuctionConfigForm key={JSON.stringify(data.auction && { ...data.auction, status: null, playerOrder: null })} tournamentId={tournament.id} data={data} onSaved={setData} />

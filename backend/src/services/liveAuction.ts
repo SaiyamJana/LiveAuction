@@ -1,5 +1,7 @@
 import mongoose, { Types } from "mongoose";
 import { Auction, Bid, Player, Team, Tournament } from "../models/index.js";
+import { eligibleFilter } from "./eligibility.js";
+import { PlayerRegistration, User } from "../models/index.js";
 import { ApiError } from "../utils/ApiError.js";
 
 export async function access(tid: string, userId?: string) {
@@ -19,29 +21,46 @@ const nextAmount = (amount: number, hasBid: boolean, rows: Rows) =>
 export async function getState(tid: string) {
   const a = await Auction.findOne({ tournamentId: tid }).lean();
   if (!a) throw new ApiError(404, "Auction not found");
-  const [teams, player, sold] = await Promise.all([
-    Team.find({ tournamentId: tid }).select("name purse squadCount").lean(),
-    a.currentPlayerId ? Player.findById(a.currentPlayerId).select("displayName").lean() : null,
-    Player.find({ tournamentId: tid, status: "sold" }).select("displayName teamId soldPrice").sort({ updatedAt: -1 }).limit(10).lean(),
+  const [teams, cur, sold, unsold, remaining, bids] = await Promise.all([
+    Team.find({ tournamentId: tid }).select("name shortCode purse squadCount captainUserId").lean(),
+    a.currentPlayerId ? Player.findById(a.currentPlayerId).select("displayName lotNumber registrationId").lean() : null,
+    Player.find({ tournamentId: tid, status: "sold" }).select("displayName teamId soldPrice").sort({ updatedAt: -1 }).limit(30).lean(),
+    Player.find({ tournamentId: tid, status: "unsold" }).select("displayName").sort({ updatedAt: -1 }).lean(),
+    Player.countDocuments({ ...(await eligibleFilter(new Types.ObjectId(tid))), lotNumber: { $gt: a.currentOrder } }),
+    a.currentPlayerId ? Bid.find({ tournamentId: tid, playerId: a.currentPlayerId }).sort({ createdAt: -1 }).limit(15).lean() : [],
   ]);
+  const [reg, users, tn] = await Promise.all([
+    cur ? PlayerRegistration.findById(cur.registrationId).select("accountType").lean() : null,
+    User.find({ _id: { $in: teams.map((x) => x.captainUserId).filter(Boolean) } }).select("username").lean(),
+    Tournament.findById(tid).select("teamConfig").lean(),
+  ]);
+  const cap = new Map(users.map((u) => [String(u._id), u.username]));
+  const tname = (id: unknown) => teams.find((x) => String(x._id) === String(id))?.name ?? "";
   return {
     status: a.status,
     serverNow: Date.now(),
     endsAt: a.currentBidsEndAt ? a.currentBidsEndAt.getTime() : null,
     pausedMs: a.bidRemainingMs ?? null,
-    player: player ? { id: String(player._id), name: player.displayName } : null,
+    basePrice: a.purseDetails.basePrice,
+    maxPlayers: tn?.teamConfig?.maxPlayers ?? 0,
+    remaining,
+    player: cur ? { id: String(cur._id), name: cur.displayName, lot: cur.lotNumber ?? null,
+      accountType: reg?.accountType?.type ?? null, verified: !!reg?.accountType?.isVerified } : null,
     amount: a.currentAmount,
     nextBid: nextAmount(a.currentAmount, !!a.currentTeamId, a.bidIncrement),
     teamId: a.currentTeamId ? String(a.currentTeamId) : null,
-    teams: teams.map((x) => ({ id: String(x._id), name: x.name, purse: x.purse.current, squad: x.squadCount })),
+    teams: teams.map((x) => ({ id: String(x._id), name: x.name, code: x.shortCode, captain: cap.get(String(x.captainUserId)) ?? null,
+      purse: x.purse.current, squad: x.squadCount })),
+    bids: bids.map((b) => ({ id: String(b._id), team: tname(b.teamId), amount: b.amount })),
     sold: sold.map((p) => ({ id: String(p._id), name: p.displayName, teamId: String(p.teamId), price: p.soldPrice })),
+    unsold: unsold.map((p) => ({ id: String(p._id), name: p.displayName })),
   };
 }
 
 export async function nextPlayer(tid: string) {
   const a = await Auction.findOne({ tournamentId: tid }).lean();
   if (a?.status !== "live") throw new ApiError(409, "Auction is not live");
-  const p = await Player.findOne({ tournamentId: tid, status: "pending", lotNumber: { $gt: a.currentOrder } }).sort({ lotNumber: 1 }).lean();
+  const p = await Player.findOne({ ...(await eligibleFilter(new Types.ObjectId(tid))), lotNumber: { $gt: a.currentOrder } }).sort({ lotNumber: 1 }).lean();
   if (!p) throw new ApiError(409, "No pending players left");
   const r = await Auction.updateOne(
     { _id: a._id, status: "live", currentPlayerId: null, currentOrder: a.currentOrder },

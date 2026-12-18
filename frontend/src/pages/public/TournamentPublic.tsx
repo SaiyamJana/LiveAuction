@@ -120,6 +120,7 @@ function TournamentPublic() {
   return (
     <section>
       <BackLink />
+      <Link to="teams" className="ml-4 text-sm font-medium text-primary">View teams &amp; captains</Link>
 
       <header className="relative mt-5 animate-fade-up overflow-hidden rounded-3xl border border-line bg-surface px-6 py-10 shadow-card sm:px-10">
         <div aria-hidden="true" className="pointer-events-none absolute -top-20 -right-20 h-64 w-64 rounded-full bg-primary/10 blur-3xl" />
