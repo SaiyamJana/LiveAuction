@@ -1,7 +1,6 @@
-import { parseCookie } from "cookie";
 import type { Types } from "mongoose";
-import { Team, User } from "../models/index.js";
-import { AUTH_COOKIE_NAME, verifyAuthToken } from "../utils/jwt.js";
+import { Team } from "../models/index.js";
+import { authenticateCookieHeader } from "../utils/sessionCache.js";
 
 // Auction pool = accepted (pending-sale), non-withdrawn players who are not team captains.
 export async function eligibleFilter(tournamentId: Types.ObjectId) {
@@ -9,10 +8,7 @@ export async function eligibleFilter(tournamentId: Types.ObjectId) {
   return { tournamentId, status: "pending", userId: { $nin: captains } } as Record<string, unknown>;
 }
 
+// Used by public routes that accept (but do not require) a logged-in user.
 export async function userFromCookie(header?: string) {
-  const token = parseCookie(header ?? "")[AUTH_COOKIE_NAME];
-  const p = token ? verifyAuthToken(token) : null;
-  if (!p) return undefined;
-  const u = await User.findById(p.userId).select("tokenVersion").lean();
-  return u && u.tokenVersion === p.tokenVersion ? p.userId : undefined;
+  return (await authenticateCookieHeader(header))?.id;
 }

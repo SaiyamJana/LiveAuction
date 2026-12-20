@@ -1,78 +1,131 @@
 import type { Server as HttpServer } from "node:http";
-import { parseCookie } from "cookie";
-import { Server, type Socket } from "socket.io";
-import { User } from "../models/index.js";
+import { Server } from "socket.io";
+import type { Socket } from "socket.io";
 import * as live from "../services/liveAuction.js";
+import { readCtx, setLiveEmitter, toState } from "../services/liveContext.js";
 import { ApiError } from "../utils/ApiError.js";
-import { AUTH_COOKIE_NAME, verifyAuthToken } from "../utils/jwt.js";
+import { AUTH_COOKIE_NAME } from "../utils/jwt.js";
+import { authenticateToken } from "../utils/sessionCache.js";
+import type { SessionUser } from "../utils/sessionCache.js";
+import { parseCookie } from "cookie";
 
 let io: Server | undefined;
 const room = (tid: string) => `auction:${tid}`;
+const isId = (v: unknown): v is string => typeof v === "string" && /^[a-fA-F0-9]{24}$/.test(v);
 
-export async function broadcast(tid: string) {
-  io?.to(room(tid)).emit("auction:state", await live.getState(tid));
+// Viewer count: many joins/leaves in a burst produce one message per second per auction.
+const countTimers = new Map<string, NodeJS.Timeout>();
+function scheduleCount(tid: string) {
+  if (countTimers.has(tid)) return;
+  countTimers.set(tid, setTimeout(() => {
+    countTimers.delete(tid);
+    io?.to(room(tid)).emit("auction:members", io.sockets.adapter.rooms.get(room(tid))?.size ?? 0);
+  }, 1000));
 }
-const count = (tid: string) => io?.to(room(tid)).emit("auction:members", io.sockets.adapter.rooms.get(room(tid))?.size ?? 0);
 
-// Re-checked on every event, so logout or password reset takes effect at once.
-async function userId(socket: Socket) {
-  const token = parseCookie(socket.handshake.headers.cookie ?? "")[AUTH_COOKIE_NAME];
-  const p = token ? verifyAuthToken(token) : null;
-  if (!p) return undefined;
-  const u = await User.findById(p.userId).select("tokenVersion").lean();
-  return u && u.tokenVersion === p.tokenVersion ? p.userId : undefined;
-}
+const TIMING = process.env.AUCTION_TIMING === "1";
+
+interface Ack { (r: Record<string, unknown>): void }
 
 export function initSocket(server: HttpServer) {
-  io = new Server(server, { cors: { origin: process.env.FRONTEND_URL, credentials: true },
-    allowRequest: (req, cb) => cb(null, !req.headers.origin || req.headers.origin === process.env.FRONTEND_URL) });
+  const origin = process.env.FRONTEND_URL;
+  io = new Server(server, {
+    cors: { origin, credentials: true },
+    allowRequest: (req, cb) => cb(null, !req.headers.origin || req.headers.origin === origin),
+    // Events are a few hundred bytes: compression costs more CPU than it saves bytes.
+    perMessageDeflate: false,
+    httpCompression: false,
+    maxHttpBufferSize: 16 * 1024,
+    pingInterval: 20_000,
+    pingTimeout: 20_000,
+    connectTimeout: 10_000,
+  });
+  setLiveEmitter((tid, event, payload) => { io?.to(room(tid)).emit(event, payload); });
 
-  io.on("connection", (socket) => {
-    let last = 0;
-    const on = (event: string, run: (d: any, uid?: string) => Promise<object | void>) =>
-      socket.on(event, async (data: any, ack?: (r: object) => void) => {
-        try {
-          const extra = await run(data ?? {}, await userId(socket));
-          ack?.({ ok: true, ...extra });
-        } catch (e) {
-          if (!(e instanceof ApiError)) console.error(event, e);
-          ack?.({ ok: false, message: e instanceof ApiError ? e.message : "Something went wrong" });
-        }
-      });
-    const organizer = async (tid: string, uid?: string) => {
-      if (!uid || !(await live.access(tid, uid)).organizer) throw new ApiError(403, "Organizer only");
+  io.on("connection", (socket: Socket) => {
+    // The cookie is read once per connection. The token is re-verified (signature, expiry AND
+    // tokenVersion) on every event, against a session cache that every logout / password reset busts.
+    const token = parseCookie(socket.handshake.headers.cookie ?? "")[AUTH_COOKIE_NAME];
+    const user = (): Promise<SessionUser | null> => authenticateToken(token);
+
+    // Per-connection flood guard (a captain mashing the button stays far below this).
+    let windowStart = Date.now();
+    let inWindow = 0;
+    const flooded = () => {
+      const now = Date.now();
+      if (now - windowStart > 1000) { windowStart = now; inWindow = 0; }
+      return ++inWindow > 20;
     };
 
-    on("auction:join", async ({ tournamentId }, uid) => {
-      const me = await live.access(String(tournamentId), uid);
-      const state = await live.getState(String(tournamentId));
-      await socket.join(room(tournamentId));
-      count(tournamentId);
-      return { state, me };
+    const on = (event: string, run: (data: Record<string, unknown>, u: SessionUser | null) => Promise<Record<string, unknown> | void>) =>
+      socket.on(event, async (data: unknown, ack?: Ack) => {
+        const reply: Ack = typeof ack === "function" ? ack : () => undefined;
+        try {
+          if (flooded()) throw new ApiError(429, "Slow down");
+          const payload = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
+          const started = performance.now();
+          const result = await run(payload, await user());
+          // Set AUCTION_TIMING=1 to log server-side handling time per event (no payloads, no identities).
+          if (TIMING) console.log(`[timing] ${event} ${(performance.now() - started).toFixed(1)}ms`);
+          reply({ ok: true, ...result });
+        } catch (e) {
+          if (!(e instanceof ApiError)) console.error(event, (e as Error).name);
+          reply({ ok: false, message: e instanceof ApiError ? e.message : "Something went wrong", code: e instanceof ApiError ? e.code : undefined });
+        }
+      });
+
+    const tournamentOf = (d: Record<string, unknown>) => {
+      if (!isId(d.tournamentId)) throw new ApiError(404, "Tournament not found");
+      return d.tournamentId.toLowerCase();
+    };
+    // Organizer-only: identity comes from the verified session, the role from the tournament itself.
+    const organizer = async (d: Record<string, unknown>, u: SessionUser | null) => {
+      const tid = tournamentOf(d);
+      if (!u || !(await live.access(tid, u.id)).organizer) throw new ApiError(403, "Organizer only");
+      return { tid, actor: { id: u.id, name: u.username } };
+    };
+
+    on("auction:join", async (d, u) => {
+      const tid = tournamentOf(d);
+      const { organizer: isOrg, teamId, ctx } = await live.access(tid, u?.id);
+      // Join and snapshot with no await in between: no event can fall into the gap.
+      await socket.join(room(tid));
+      scheduleCount(tid);
+      return { state: toState(ctx), me: { organizer: isOrg, teamId } };
     });
-    on("auction:nextPlayer", async ({ tournamentId }, uid) => {
-      await organizer(String(tournamentId), uid);
-      await live.nextPlayer(String(tournamentId));
-      await broadcast(tournamentId);
+
+    // Explicit recovery: a client that notices a gap in versions asks for the full state again.
+    on("auction:sync", async (d) => {
+      const tid = tournamentOf(d);
+      return { state: toState(await readCtx(tid)) };
     });
-    on("auction:bid", async ({ tournamentId, playerId }, uid) => {
-      if (Date.now() - last < 500) throw new ApiError(429, "Slow down");
-      last = Date.now();
-      if (!uid) throw new ApiError(401, "Log in to bid");
-      await live.placeBid(String(tournamentId), uid, String(playerId));
-      io?.to(room(tournamentId)).emit("bid:placed", { playerId });
-      await broadcast(tournamentId);
+
+    on("auction:bid", async (d, u) => {
+      const tid = tournamentOf(d);
+      if (!u) throw new ApiError(401, "Log in to bid");
+      const { playerId, version, requestId } = d;
+      if (!isId(playerId) || typeof version !== "number" || !Number.isInteger(version) || version < 0
+        || typeof requestId !== "string" || requestId.length < 8 || requestId.length > 64) {
+        throw new ApiError(400, "Invalid bid");
+      }
+      const r = await live.placeBid(tid, u.id, { playerId, version, requestId });
+      return { v: r.v, duplicate: r.duplicate ?? false };
     });
-    on("auction:finalize", async ({ tournamentId, playerId, result }, uid) => {
-      await organizer(String(tournamentId), uid);
-      if (result !== "sold" && result !== "unsold") throw new ApiError(400, "Invalid result");
-      await live.finalize(String(tournamentId), String(playerId), result);
-      io?.to(room(tournamentId)).emit(`player:${result}`, { playerId });
-      await broadcast(tournamentId);
+
+    on("auction:nextPlayer", async (d, u) => { await live.nextPlayer((await organizer(d, u)).tid); });
+    on("auction:finalize", async (d, u) => {
+      const { tid, actor } = await organizer(d, u);
+      if (d.result !== "sold" && d.result !== "unsold") throw new ApiError(400, "Invalid result");
+      if (!isId(d.playerId)) throw new ApiError(400, "Invalid player");
+      const version = typeof d.version === "number" && Number.isInteger(d.version) ? d.version : undefined;
+      await live.finalize(tid, d.playerId, d.result, actor, version);
     });
+    on("auction:pause", async (d, u) => { const { tid, actor } = await organizer(d, u); await live.toggleRun(tid, "paused", actor); });
+    on("auction:resume", async (d, u) => { const { tid, actor } = await organizer(d, u); await live.toggleRun(tid, "live", actor); });
+    on("auction:restartTimer", async (d, u) => { const { tid, actor } = await organizer(d, u); await live.restartTimer(tid, actor); });
+
     socket.on("disconnecting", () => {
-      const rooms = [...socket.rooms].filter((r) => r.startsWith("auction:"));
-      setImmediate(() => rooms.forEach((r) => count(r.slice(8))));
+      for (const r of socket.rooms) if (r.startsWith("auction:")) scheduleCount(r.slice(8));
     });
   });
 }

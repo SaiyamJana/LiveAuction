@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { auctionApi } from '../../../api/auction.ts'
-import type { AuctionOverview, OrderMode } from '../../../api/auction.ts'
+import type { AuctionOverview, AuctionSaved, OrderMode, TimerPolicy } from '../../../api/auction.ts'
 import Alert from '../../../components/ui/Alert.tsx'
 import Button from '../../../components/ui/Button.tsx'
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.tsx'
 import { useToast } from '../../../context/toast-context.ts'
 import { toFieldErrors, toFormMessage } from '../../../utils/fieldErrors.ts'
 import type { FieldErrors } from '../../../utils/fieldErrors.ts'
@@ -14,7 +15,7 @@ const INPUT = 'w-full rounded-lg border border-line-strong bg-surface px-3 py-2 
 interface Props {
   tournamentId: string
   data: AuctionOverview
-  onSaved: (data: AuctionOverview) => void
+  onSaved: (data: AuctionSaved) => void
 }
 
 const isWhole = (v: string, min = 1) => /^\d+$/.test(v) && Number(v) >= min
@@ -37,6 +38,9 @@ function AuctionConfigForm({ tournamentId, data, onSaved }: Props) {
   const [errors, setErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [policy, setPolicy] = useState<TimerPolicy>('keep')
+  const [confirm, setConfirm] = useState(false)
+  const running = data.running
   const disabled = !data.editable || busy
 
   // Same rules as the server, which remains the source of truth.
@@ -60,13 +64,30 @@ function AuctionConfigForm({ tournamentId, data, onSaved }: Props) {
     return e
   }
 
-  async function submit(event: FormEvent) {
+  // What a change will do to a running auction, in plain words (the server returns the final list).
+  function consequences(): string[] {
+    if (!a) return []
+    const out: string[] = []
+    const delta = Number(totalPurse) - a.totalPurse
+    if (delta) out.push(`Every team's remaining purse ${delta > 0 ? 'rises' : 'falls'} by ${Math.abs(delta).toLocaleString()}. Money already spent is unchanged. Refused if a team could not cover a reduction.`)
+    if (Number(basePrice) !== a.basePrice) out.push('A lot on the block with no bid yet opens at the new base price. A lot that already has a bid keeps its price.')
+    if (JSON.stringify(rows.map((r) => [Number(r.from), Number(r.inc)])) !== JSON.stringify(a.bidIncrement.map((r) => [r.currentPrice, r.increment]))) out.push('The new increments apply from the very next bid.')
+    if (Number(timer) !== a.timer) out.push(policy === 'restart' ? `The lot on the block gets the full new timer (${timer}s) right now.` : `The running countdown is untouched. Every new bid and lot uses ${timer}s.`)
+    return out.length ? out : ['No change that affects bidding.']
+  }
+
+  function submit(event: FormEvent) {
     event.preventDefault()
     if (disabled) return
     const found = check()
     setErrors(found)
     setFormError('')
     if (Object.keys(found).length > 0) return
+    if (running) setConfirm(true)
+    else void save()
+  }
+
+  async function save() {
     setBusy(true)
     try {
       const saved = await auctionApi.saveConfig(tournamentId, {
@@ -76,6 +97,7 @@ function AuctionConfigForm({ tournamentId, data, onSaved }: Props) {
         bidIncrement: rows.map((r) => ({ currentPrice: Number(r.from), increment: Number(r.inc) })),
         timeline: timeline.map((v) => fromLocalInput(v)!),
         playerOrder: mode,
+        ...(running ? { timerPolicy: policy } : {}),
       })
       toast(saved.message, 'success')
       onSaved(saved)
@@ -84,6 +106,7 @@ function AuctionConfigForm({ tournamentId, data, onSaved }: Props) {
       setFormError(toFormMessage(err))
     } finally {
       setBusy(false)
+      setConfirm(false)
     }
   }
 
@@ -98,7 +121,8 @@ function AuctionConfigForm({ tournamentId, data, onSaved }: Props) {
   return (
     <form onSubmit={submit} noValidate className="space-y-5 rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5">
       <h3 className="text-lg font-bold">Configuration</h3>
-      {!data.editable && <Alert>Configuration can only be edited while the auction is in draft or scheduled.</Alert>}
+      {!data.editable && <Alert>Configuration is locked because the auction is completed or cancelled, or the tournament has moved on.</Alert>}
+      {running && <Alert tone="warning">The auction is {data.auction?.status}. Changes apply immediately and are recorded in the history. The current bid and sale history are never rewritten.</Alert>}
       <div className="grid gap-4 sm:grid-cols-3">
         {number('Total purse per team', 'totalPurse', totalPurse, setTotalPurse)}
         {number('Base price', 'basePrice', basePrice, (v) => {
@@ -181,7 +205,21 @@ function AuctionConfigForm({ tournamentId, data, onSaved }: Props) {
         </select>
       </label>
 
+      {running && (
+        <label className="block text-sm font-medium sm:max-w-xs">
+          If the timer changes, the lot on the block
+          <select className={`${INPUT} mt-1`} value={policy} disabled={disabled} onChange={(e) => setPolicy(e.target.value as TimerPolicy)}>
+            <option value="keep">keeps its running countdown</option>
+            <option value="restart">restarts with the new timer</option>
+          </select>
+        </label>
+      )}
       {formError && <Alert tone="error">{formError}</Alert>}
+      {confirm && (
+        <ConfirmDialog title="Apply to the running auction?" confirmLabel="Apply changes" busy={busy} error={formError}
+          description={<ul className="list-disc space-y-1 pl-5">{consequences().map((c) => <li key={c}>{c}</li>)}</ul>}
+          onConfirm={() => void save()} onCancel={() => setConfirm(false)} />
+      )}
       <Button type="submit" loading={busy} disabled={!data.editable}>
         Save configuration
       </Button>

@@ -4,11 +4,14 @@ import { Auction, Player, Team, Tournament } from "../models/index.js";
 import type { IAuction } from "../models/Auction.js";
 import type { TournamentDoc } from "../middleware/tournamentAccess.js";
 import type { AuctionStatus, NotificationType } from "../types/enums.js";
-import { broadcast } from "../socket/index.js";
 import { ApiError } from "../utils/ApiError.js";
 import { createNotification } from "./notification.service.js";
 import { eligibleFilter } from "./eligibility.js";
 import { syncTeamPurses } from "./team.service.js";
+import { refreshLiveLocked, withLock } from "./liveContext.js";
+import { toggleRunLocked } from "./liveAuction.js";
+import { writeAudit } from "./auctionAudit.js";
+import type { Actor } from "./auctionAudit.js";
 
 // ---- The ONLY place that defines which auction status changes are legal ----------------------
 const TRANSITIONS: Readonly<Record<AuctionStatus, readonly AuctionStatus[]>> = {
@@ -83,7 +86,19 @@ const NOTICE: Partial<Record<AuctionStatus, { type: NotificationType; text: stri
 // Validates and applies an auction status change, keeping Tournament.status consistent.
 // Only going live touches the tournament (status "auction"). Pause, resume, complete and cancel
 // leave it alone. Returns the tournament as it is after the change.
-export async function changeAuctionStatus(tournament: TournamentDoc, target: AuctionStatus): Promise<TournamentDoc> {
+export function changeAuctionStatus(tournament: TournamentDoc, target: AuctionStatus, actor: Actor): Promise<TournamentDoc> {
+  // One change at a time per tournament, in the same queue as bids and lot changes.
+  const tid = String(tournament._id);
+  return withLock(tid, async () => {
+    // Pause and resume are a single conditional write that keeps the exact remaining time.
+    if ((target === "paused" || target === "live") && (await toggleRunLocked(tid, target, actor))) return tournament;
+    const result = await changeStatusTransaction(tournament, target, actor);
+    await refreshLiveLocked(tid, "full");
+    return result;
+  });
+}
+
+async function changeStatusTransaction(tournament: TournamentDoc, target: AuctionStatus, actor: Actor): Promise<TournamentDoc> {
   const session = await mongoose.startSession();
   try {
     let result: TournamentDoc = tournament;
@@ -127,13 +142,15 @@ export async function changeAuctionStatus(tournament: TournamentDoc, target: Auc
             ? { currentBidsEndAt: new Date(Date.now() + auction.bidRemainingMs), bidRemainingMs: null }
             : {};
 
-      const updated = await Auction.updateOne({ tournamentId: t._id, status: from }, { $set: { status: target, ...clock } }, { session });
+      const updated = await Auction.updateOne({ tournamentId: t._id, status: from }, { $set: { status: target, ...clock }, $inc: { version: 1 } }, { session });
       if (updated.matchedCount === 0) throw new ApiError(409, "The auction was changed by someone else. Refresh and try again.");
 
       if (target === "live" && t.status !== "auction") {
         await Tournament.updateOne({ _id: t._id }, { $set: { status: "auction" } }, { session });
         result = { ...t, status: "auction" };
       }
+
+      await writeAudit({ tournamentId: t._id, actor, op: "status_change", summary: `Auction ${from} → ${target}`, details: { from, to: target } }, session);
 
       // Notify captains and players once per milestone (not on resume).
       const notice = from === "paused" ? undefined : NOTICE[target];
@@ -145,7 +162,6 @@ export async function changeAuctionStatus(tournament: TournamentDoc, target: Auc
         }
       }
     });
-    await broadcast(String(tournament._id));
     return result;
   } finally {
     await session.endSession();

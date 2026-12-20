@@ -4,6 +4,7 @@ import type { UserRole } from "../types/enums.js";
 import { ApiError } from "../utils/ApiError.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { AUTH_COOKIE_NAME, clearAuthCookie, verifyAuthToken } from "../utils/jwt.js";
+import { getSessionUser } from "../utils/sessionCache.js";
 
 // Adds `req.user` to Express's Request type.
 export interface AuthUser {
@@ -36,13 +37,14 @@ export const requireAuth = asyncHandler(async (req: Request, res: Response, next
     throw new ApiError(401, "Your session is invalid or has expired. Please log in again.");
   }
 
-  const user = await User.findById(payload.userId).select("username email role tokenVersion");
+  // Cached lean read (busted on every User write), so logout/password reset still apply at once.
+  const user = await getSessionUser(payload.userId);
   if (!user || user.tokenVersion !== payload.tokenVersion) {
     clearAuthCookie(res);
     throw new ApiError(401, "Your session is invalid or has expired. Please log in again.");
   }
 
-  req.user = { id: user.id as string, username: user.username, email: user.email, role: user.role };
+  req.user = { id: user.id, username: user.username, email: user.email, role: user.role };
   next();
 });
 

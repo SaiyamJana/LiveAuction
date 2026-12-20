@@ -4,6 +4,7 @@ import type { TournamentDoc } from "../middleware/tournamentAccess.js";
 import type { TournamentStatus } from "../types/enums.js";
 import { ApiError } from "../utils/ApiError.js";
 import { createNotification } from "./notification.service.js";
+import { invalidateLive, refreshLive } from "./liveContext.js";
 
 // ---- The ONLY place that defines which status changes are legal ------------------------------
 // draft -> registration_open -> registration_closed -> auction -> tournament_in_progress -> completed
@@ -130,7 +131,7 @@ export async function changeTournamentStatus(
       if (target === "cancelled") {
         await Auction.updateOne(
           { tournamentId: t._id, status: { $nin: ["completed", "cancelled"] } },
-          { $set: { status: "cancelled", currentBidsEndAt: null } },
+          { $set: { status: "cancelled", currentBidsEndAt: null }, $inc: { version: 1 } },
           { session }
         );
       }
@@ -156,6 +157,9 @@ export async function changeTournamentStatus(
     });
 
     if (!holder.value) throw new Error("Status change did not complete");
+    // The live copy caches the tournament status, so rebuild it; a cancelled auction is pushed to viewers at once.
+    invalidateLive(String(t._id));
+    if (target === "cancelled") void refreshLive(String(t._id), "full").catch(() => undefined);
     return holder.value;
   } finally {
     await session.endSession();

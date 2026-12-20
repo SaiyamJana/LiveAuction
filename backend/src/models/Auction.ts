@@ -19,6 +19,12 @@ export interface IAuction {
   currentOrder: number;
   currentAmount: number;
   currentTeamId: Types.ObjectId | null;
+  // Bumped by EVERY state change (bid, lot start/close, pause/resume, config, admin edits).
+  // A bid is only accepted if the version the client observed is still the current one.
+  version?: number;
+  // The last accepted bids of the lot on the block (newest last). Written in the same atomic
+  // update as the bid itself, so the leading team, amount and history can never disagree.
+  recentBids?: { seq: number; teamId: Types.ObjectId; amount: number; rid: string; at: Date }[];
 }
 
 const schema = new Schema<IAuction>(
@@ -50,6 +56,11 @@ const schema = new Schema<IAuction>(
     currentOrder: { type: Number, default: 0, min: 0 },
     currentAmount: { type: Number, default: 0, min: 0 },
     currentTeamId: { type: Schema.Types.ObjectId, ref: "Team", default: null },
+    version: { type: Number, default: 0, min: 0 },
+    recentBids: {
+      type: [{ _id: false, seq: Number, teamId: Schema.Types.ObjectId, amount: Number, rid: String, at: Date }],
+      default: [],
+    },
   },
   { timestamps: true }
 );

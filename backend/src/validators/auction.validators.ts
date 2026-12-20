@@ -23,6 +23,10 @@ export const auctionConfigSchema = z
       .array(z.string().refine((v) => !Number.isNaN(Date.parse(v)), "Enter a valid date and time"))
       .max(20, "At most 20 timeline entries"),
     playerOrder: z.enum(AUTO_MANUAL),
+    // Only used while the auction is live or paused: what happens to the countdown of the lot on the block.
+    //   keep    (default) the running countdown is untouched; the new timer applies to the next bid / lot.
+    //   restart the current lot gets the full new timer right now.
+    timerPolicy: z.enum(["keep", "restart"]).optional(),
   })
   .strict()
   .superRefine((body, ctx) => {
@@ -59,8 +63,36 @@ export const auctionOrderSchema = z.discriminatedUnion("mode", [
     .strict(),
 ]);
 
+const objectId = z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid id");
+
+// One organizer correction. Several can be sent together and are applied all-or-nothing.
+export const roleMoveSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("transfer"), playerId: objectId, toTeamId: objectId }).strict(),
+  z.object({ action: z.literal("release"), playerId: objectId, to: z.enum(["unsold", "pending"]) }).strict(),
+  z.object({ action: z.literal("assign"), playerId: objectId, toTeamId: objectId, price: amount("Price", 0) }).strict(),
+  z.object({ action: z.literal("setPrice"), playerId: objectId, price: amount("Price", 0) }).strict(),
+]);
+
+export const movesSchema = z
+  .object({
+    moves: z.array(roleMoveSchema).min(1, "Choose at least one change").max(50, "At most 50 changes at once"),
+    note: z.string().trim().max(200, "Note is too long").optional(),
+    // Optional guard: refuse if the auction changed since the organizer loaded the rosters.
+    expectedVersion: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+export const historyQuerySchema = z
+  .object({
+    before: z.string().regex(/^[a-fA-F0-9]{24}$/).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(30),
+  })
+  .strict();
+
 export const auctionStatusSchema = z.object({ status: z.enum(AUCTION_STATUSES) }).strict();
 
 export type AuctionConfigBody = z.infer<typeof auctionConfigSchema>;
 export type AuctionOrderBody = z.infer<typeof auctionOrderSchema>;
+export type MovesBody = z.infer<typeof movesSchema>;
+export type HistoryQuery = z.infer<typeof historyQuerySchema>;
 export type AuctionStatusBody = z.infer<typeof auctionStatusSchema>;

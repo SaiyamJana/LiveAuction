@@ -19,6 +19,11 @@ async function startServer(): Promise<void> {
       console.log(`Backend running at ${URL}:${PORT}`);
     });
 
+    // Render's proxy keeps idle connections for ~60 s. Node's default (5 s) closes them first,
+    // which shows up as sporadic 502s and slow first requests. Stay above the proxy's timeout.
+    server.keepAliveTimeout = 65_000;
+    server.headersTimeout = 66_000;
+
     initSocket(server);
 
     // For example: port 5000 is already used by another program.

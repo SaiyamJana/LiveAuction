@@ -1,5 +1,6 @@
 import { Schema, model } from "mongoose";
 import { USER_ROLES, UserRole } from "../types/enums.js";
+import { bustSessions } from "../utils/sessionStore.js";
 
 export interface IUser {
   username: string;
@@ -42,5 +43,14 @@ userSchema.index(
   { role: 1 },
   { unique: true, partialFilterExpression: { role: "owner" } }
 );
+
+// Any write to a user (logout and password reset bump tokenVersion, role changes, deletion)
+// drops cached sessions BEFORE and AFTER the write, so revocation is immediate in this process.
+for (const op of ["updateOne", "updateMany", "findOneAndUpdate", "findOneAndReplace", "findOneAndDelete", "deleteOne", "deleteMany"] as const) {
+  userSchema.pre(op, bustSessions);
+  userSchema.post(op, bustSessions);
+}
+userSchema.pre("save", bustSessions);
+userSchema.post("save", bustSessions);
 
 export const User = model<IUser>("User", userSchema);

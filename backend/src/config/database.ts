@@ -14,7 +14,15 @@ export async function connectDB(): Promise<void> {
   });
 
   try {
-    await mongoose.connect(uri);
+    await mongoose.connect(uri, {
+      // Bids, finalize and admin transactions can overlap with page loads; the default pool of 5 queues them.
+      maxPoolSize: Number(process.env.MONGO_MAX_POOL) || 20,
+      // Keep a few sockets warm so the first bid after a quiet period does not pay a TLS handshake.
+      minPoolSize: Number(process.env.MONGO_MIN_POOL) || 3,
+      maxIdleTimeMS: 5 * 60_000,
+      serverSelectionTimeoutMS: 10_000,
+      socketTimeoutMS: 45_000,
+    });
     console.log("MongoDB connected");
   } catch (err) {
     // Log only the error name/message, never the connection string

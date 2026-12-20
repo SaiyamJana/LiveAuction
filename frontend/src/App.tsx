@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { MainLayout, OrganizerWorkspaceLayout, OwnerLayout } from './components/layout/AppShell.tsx'
 import OwnerRoute from './components/OwnerRoute.tsx'
@@ -16,23 +17,23 @@ import RequestTournament from './pages/RequestTournament.tsx'
 import ResetPassword from './pages/ResetPassword.tsx'
 import Settings from './pages/Settings.tsx'
 import OrganizedTournaments from './pages/organizer/MyTournaments.tsx'
-import AuctionSetup from './pages/organizer/AuctionSetup.tsx'
-import Players from './pages/organizer/Players.tsx'
-import Registrations from './pages/organizer/Registrations.tsx'
-import Teams from './pages/organizer/Teams.tsx'
+const AuctionSetup = lazy(() => import('./pages/organizer/AuctionSetup.tsx'))
+const Players = lazy(() => import('./pages/organizer/Players.tsx'))
+const Registrations = lazy(() => import('./pages/organizer/Registrations.tsx'))
+const Teams = lazy(() => import('./pages/organizer/Teams.tsx'))
 import TournamentHome from './pages/organizer/TournamentHome.tsx'
 import TournamentOverview from './pages/organizer/TournamentOverview.tsx'
-import TournamentSettings from './pages/organizer/TournamentSettings.tsx'
-import OwnerDashboard from './pages/owner/OwnerDashboard.tsx'
-import OwnerRequests from './pages/owner/OwnerRequests.tsx'
-import OwnerTournaments from './pages/owner/OwnerTournaments.tsx'
+const TournamentSettings = lazy(() => import('./pages/organizer/TournamentSettings.tsx'))
+const OwnerDashboard = lazy(() => import('./pages/owner/OwnerDashboard.tsx'))
+const OwnerRequests = lazy(() => import('./pages/owner/OwnerRequests.tsx'))
+const OwnerTournaments = lazy(() => import('./pages/owner/OwnerTournaments.tsx'))
 import MyTournaments from './pages/player/MyTournaments.tsx'
 import TournamentList from './pages/public/TournamentList.tsx'
 import TournamentTeams from './pages/public/TournamentTeams.tsx'
-import LiveAuction from './pages/public/LiveAuction.tsx'
+const LiveAuction = lazy(() => import('./pages/public/LiveAuction.tsx'))
 import TournamentPublic from './pages/public/TournamentPublic.tsx'
 import MyTeamSelect from './pages/team/MyTeamSelect.tsx'
-import TeamDashboard from './pages/team/TeamDashboard.tsx'
+const TeamDashboard = lazy(() => import('./pages/team/TeamDashboard.tsx'))
 
 // Old links (/tournaments?q=...) keep working: the listing now lives at "/".
 function LegacyTournamentsRedirect() {
@@ -54,6 +55,7 @@ function App() {
   return (
     <AuthProvider>
       <ToastProvider>
+        <Suspense fallback={<p className="p-6 text-center text-muted">Loading…</p>}>
         <Routes>
           <Route element={<MainLayout />}>
             <Route index element={<TournamentList />} />
@@ -110,6 +112,7 @@ function App() {
             </Route>
           </Route>
         </Routes>
+        </Suspense>
       </ToastProvider>
     </AuthProvider>
   )

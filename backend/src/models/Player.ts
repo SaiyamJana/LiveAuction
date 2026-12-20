@@ -40,6 +40,10 @@ const schema = new Schema<IPlayer>(
 
 schema.index({ tournamentId: 1, userId: 1 }, { unique: true });// unique user per tournament
 schema.index({ tournamentId: 1, status: 1 });// for finding players by status in a tournament
+// Next lot on the block: pending players of a tournament in lot order (index-ordered, no in-memory sort).
+schema.index({ tournamentId: 1, status: 1, lotNumber: 1 });
+// "Recently sold" / unsold lists sorted by last change.
+schema.index({ tournamentId: 1, status: 1, updatedAt: -1 });
 schema.index({ teamId: 1 });// for finding players in a team
 // Lot positions are unique within one tournament (only players that have one are indexed).
 schema.index(

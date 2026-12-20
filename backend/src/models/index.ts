@@ -11,3 +11,4 @@ export { PlayerStatistics } from "./PlayerStatistics.js";
 export { Auction } from "./Auction.js";
 export { Bid } from "./Bid.js";
 export { Notification } from "./Notification.js";
+export { AuctionAudit } from "./AuctionAudit.js";

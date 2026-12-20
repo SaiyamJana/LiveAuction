@@ -20,5 +20,7 @@ const schema = new Schema<IBid>(
 
 schema.index({ tournamentId: 1, playerId: 1, createdAt: -1 });// index to quickly find the latest bid for a player in a tournament
 schema.index({ teamId: 1 });// index to quickly find all bids made by a team
+// One bid per auction version per lot: makes writing the durable bid log idempotent (retries, reconciliation).
+schema.index({ tournamentId: 1, playerId: 1, seq: 1 }, { unique: true, partialFilterExpression: { seq: { $type: "number" } } });
 
 export const Bid = model<IBid>("Bid", schema);

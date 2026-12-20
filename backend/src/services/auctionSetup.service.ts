@@ -1,6 +1,5 @@
 import { randomInt } from "node:crypto";
-import mongoose from "mongoose";
-import type { ClientSession, Types } from "mongoose";
+import type { Types } from "mongoose";
 import { Auction, Player, PlayerRegistration, Tournament } from "../models/index.js";
 import type { IAuction } from "../models/Auction.js";
 import type { TournamentDoc } from "../middleware/tournamentAccess.js";
@@ -10,37 +9,27 @@ import type { AuctionConfigBody, AuctionOrderBody } from "../validators/auction.
 import { eligibleFilter } from "./eligibility.js";
 import { syncTeamPurses } from "./team.service.js";
 import { getAllowedStatuses, getChecklist } from "./auctionState.js";
+import { assertTournamentOpen, CLOSED_TOURNAMENT, EDITABLE, inTransaction, RUNNING } from "./auctionCommon.js";
+import type { AuctionDoc } from "./auctionCommon.js";
+import { reorderRemaining, saveLiveConfig } from "./auctionAdmin.service.js";
+import type { Actor } from "./auctionAudit.js";
 
-export type AuctionDoc = IAuction & { _id: Types.ObjectId };
-
-const EDITABLE: readonly AuctionStatus[] = ["draft", "scheduled"];
-const CLOSED_TOURNAMENT: readonly string[] = ["tournament_in_progress", "completed", "cancelled"];
-
-function assertTournamentOpen(status: string) {
-  if (CLOSED_TOURNAMENT.includes(status)) {
-    throw new ApiError(409, `The auction cannot be changed when the tournament is ${status.replace(/_/g, " ")}`);
-  }
-}
-
-async function inTransaction(work: (session: ClientSession) => Promise<void>) {
-  const session = await mongoose.startSession();
-  try {
-    await session.withTransaction(() => work(session));
-  } finally {
-    await session.endSession();
-  }
-}
+export type { AuctionDoc } from "./auctionCommon.js";
 
 // Purse decision: Auction.purseDetails is the source of truth. Team.purse is a running balance
 // that existing screens read, so it is copied from the config on save, but only for teams that
 // have not bought anyone (see syncTeamPurses), and saving is impossible once the auction is live.
-export async function saveConfig(t: TournamentDoc, body: AuctionConfigBody) {
+export async function saveConfig(t: TournamentDoc, body: AuctionConfigBody, actor: Actor): Promise<string[]> {
   assertTournamentOpen(t.status);
   const minPlayers = t.teamConfig?.minPlayers;
   if (minPlayers && body.basePrice * minPlayers > body.totalPurse) {
     const message = `The purse must cover ${minPlayers} players at base price (${body.basePrice * minPlayers})`;
     throw new ApiError(400, message, [{ field: "totalPurse", message }]);
   }
+
+  // A running auction has its own, more careful rules (see auctionAdmin.service.ts).
+  const current = await Auction.findOne({ tournamentId: t._id }).select("status").lean<{ status: AuctionStatus }>();
+  if (current && RUNNING.includes(current.status)) return saveLiveConfig(t, body, actor);
 
   await inTransaction(async (session) => {
     const existing = await Auction.findOne({ tournamentId: t._id }).select("status").session(session).lean<{ status: AuctionStatus }>();
@@ -64,6 +53,7 @@ export async function saveConfig(t: TournamentDoc, body: AuctionConfigBody) {
     }
     await syncTeamPurses(t._id, body.totalPurse, session);
   });
+  return [];
 }
 
 function shuffle<T>(items: T[]): T[] {
@@ -75,8 +65,10 @@ function shuffle<T>(items: T[]): T[] {
   return out;
 }
 
-export async function saveOrder(t: TournamentDoc, body: AuctionOrderBody) {
+export async function saveOrder(t: TournamentDoc, body: AuctionOrderBody, actor: Actor) {
   assertTournamentOpen(t.status);
+  const current = await Auction.findOne({ tournamentId: t._id }).select("status").lean<{ status: AuctionStatus }>();
+  if (current && RUNNING.includes(current.status)) return reorderRemaining(t, body, actor);
   await inTransaction(async (session) => {
     // Writing the auction first serialises concurrent reorders and state changes.
     const auction = await Auction.findOneAndUpdate(
@@ -124,11 +116,13 @@ export async function saveOrder(t: TournamentDoc, body: AuctionOrderBody) {
 export async function getOverview(tournament: TournamentDoc) {
   // Read the tournament again: a status change may just have updated it.
   const t = (await Tournament.findById(tournament._id).lean<TournamentDoc>()) ?? tournament;
-  const [auction, players] = await Promise.all([
+  const filter = await eligibleFilter(t._id);
+  const [auction, players, checklist] = await Promise.all([
     Auction.findOne({ tournamentId: t._id }).lean<AuctionDoc>(),
-    Player.find(await eligibleFilter(t._id))
+    Player.find(filter)
       .select("displayName registrationId lotNumber createdAt")
       .lean<{ _id: Types.ObjectId; displayName: string; registrationId: Types.ObjectId; lotNumber?: number; createdAt: Date }[]>(),
+    getChecklist(t),
   ]);
   const regs = await PlayerRegistration.find({ _id: { $in: players.map((p) => p.registrationId) } })
     .select("accountType")
@@ -152,7 +146,9 @@ export async function getOverview(tournament: TournamentDoc) {
           playerOrder: auction.playerOrder,
         }
       : null,
-    editable: open && (status === null || EDITABLE.includes(status)),
+    editable: open && (status === null || EDITABLE.includes(status) || RUNNING.includes(status)),
+    running: !!status && RUNNING.includes(status),
+    version: auction?.version ?? 0,
     tournamentStatus: t.status,
     players: players.map((p) => ({
       id: String(p._id),
@@ -160,8 +156,10 @@ export async function getOverview(tournament: TournamentDoc) {
       accountType: regBy.get(String(p.registrationId))?.type ?? null,
       isVerified: regBy.get(String(p.registrationId))?.isVerified ?? false,
       lotNumber: p.lotNumber ?? null,
+      // The lot on the block (and anything already processed) cannot be reordered.
+      locked: !!auction && !!status && RUNNING.includes(status) && p.lotNumber !== undefined && p.lotNumber <= auction.currentOrder,
     })),
-    checklist: await getChecklist(t),
+    checklist,
     allowedStatuses: open && status ? getAllowedStatuses(status) : [],
   };
 }

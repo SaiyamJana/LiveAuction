@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import type { ClientSession, Types } from "mongoose";
-import { Player, PlayerRegistration, Team } from "../models/index.js";
+import { Auction, Player, PlayerRegistration, Team } from "../models/index.js";
+import { refreshLive } from "./liveContext.js";
 import type { IPlayer } from "../models/Player.js";
 import type { TournamentDoc } from "../middleware/tournamentAccess.js";
 import type { AccountType, PlayerStatus } from "../types/enums.js";
@@ -145,6 +146,10 @@ export async function withdrawPlayer(tournament: TournamentDoc, playerId: string
     const holder: { player?: PlayerDoc } = {};
     await session.withTransaction(async () => {
       holder.player = undefined;
+      // The lot being auctioned right now cannot be withdrawn: the auction would be left pointing at it.
+      if (await Auction.exists({ tournamentId: tournament._id, currentPlayerId: playerId }).session(session)) {
+        throw new ApiError(409, "This player is on the block right now. Close the lot first.");
+      }
       // Atomic "eligible -> withdrawn": the filter carries ownership (tournamentId) and the allowed
       // current statuses, so a concurrent sale or a second click cannot slip through.
       const updated = await Player.findOneAndUpdate(
@@ -167,6 +172,8 @@ export async function withdrawPlayer(tournament: TournamentDoc, playerId: string
       holder.player = updated;
     });
     if (!holder.player) throw new Error("Withdrawal did not complete");
+    // The number of players still waiting changed: refresh what viewers see (cheap, only if someone is watching).
+    void refreshLive(String(tournament._id), "full", { ifLoaded: true }).catch(() => undefined);
     return holder.player;
   } finally {
     await session.endSession();

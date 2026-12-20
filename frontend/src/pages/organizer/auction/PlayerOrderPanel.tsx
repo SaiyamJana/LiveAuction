@@ -15,7 +15,9 @@ interface Props {
 
 function PlayerOrderPanel({ tournamentId, data, onSaved }: Props) {
   const { toast } = useToast()
-  const [list, setList] = useState<AuctionPlayer[]>(data.players)
+  const movable = (rows: AuctionPlayer[]) => rows.filter((p) => !p.locked)
+  const onBlock = data.players.filter((p) => p.locked)
+  const [list, setList] = useState<AuctionPlayer[]>(movable(data.players))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(false)
@@ -23,13 +25,14 @@ function PlayerOrderPanel({ tournamentId, data, onSaved }: Props) {
   // Reset local edits only when the saved order or player pool really changes.
   const signature = data.players.map((p) => `${p.id}:${p.lotNumber}`).join()
   useEffect(() => {
-    setList(data.players)
+    setList(movable(data.players))
   }, [signature]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const mode = data.auction?.playerOrder ?? 'auto'
-  const hasOrder = data.players.some((p) => p.lotNumber !== null)
-  const unordered = data.players.filter((p) => p.lotNumber === null).length
-  const dirty = list.map((p) => p.id).join() !== data.players.map((p) => p.id).join()
+  const pool = movable(data.players)
+  const hasOrder = pool.some((p) => p.lotNumber !== null)
+  const unordered = pool.filter((p) => p.lotNumber === null).length
+  const dirty = list.map((p) => p.id).join() !== pool.map((p) => p.id).join()
   const locked = !data.editable || !data.auction
 
   async function save(body: Parameters<typeof auctionApi.saveOrder>[1]) {
@@ -38,7 +41,7 @@ function PlayerOrderPanel({ tournamentId, data, onSaved }: Props) {
     setError('')
     try {
       const saved = await auctionApi.saveOrder(tournamentId, body)
-      setList(saved.players)
+      setList(movable(saved.players))
       onSaved(saved)
       toast(saved.message, 'success')
     } catch (err) {
@@ -63,7 +66,7 @@ function PlayerOrderPanel({ tournamentId, data, onSaved }: Props) {
         <div>
           <h3 className="text-lg font-bold">Player order</h3>
           <p className="text-sm text-muted">
-            {list.length} eligible players. Mode: {mode === 'auto' ? 'automatic shuffle' : 'manual'}. Withdrawn players are excluded.
+            {list.length} {data.running ? 'players still waiting' : 'eligible players'}. Mode: {mode === 'auto' ? 'automatic shuffle' : 'manual'}. Withdrawn players are excluded.
           </p>
         </div>
         <div className="flex gap-2">
@@ -81,6 +84,7 @@ function PlayerOrderPanel({ tournamentId, data, onSaved }: Props) {
 
       <div className="mt-3 space-y-2">
         {!data.auction && <Alert>Save the configuration first.</Alert>}
+        {data.running && <Alert>Only players still waiting can be reordered. {onBlock.length > 0 ? `${onBlock[0].displayName} is on the block and stays put. ` : ''}Players already auctioned are not affected.</Alert>}
         {hasOrder && unordered > 0 && <Alert tone="warning">{unordered} player(s) have no lot number yet. Shuffle or save the order again.</Alert>}
         {error && <Alert tone="error">{error}</Alert>}
       </div>
@@ -117,7 +121,7 @@ function PlayerOrderPanel({ tournamentId, data, onSaved }: Props) {
       {confirm && (
         <ConfirmDialog
           title="Replace the current order?"
-          description="A new random order will replace the saved lot numbers."
+          description={data.running ? "The waiting players will be shuffled. The lot on the block and everyone already auctioned are not affected." : "A new random order will replace the saved lot numbers."}
           confirmLabel="Shuffle again"
           busy={busy}
           onConfirm={() => void save({ mode: 'auto' })}

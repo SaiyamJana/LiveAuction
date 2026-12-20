@@ -9,11 +9,14 @@ export interface FieldError {
 export class ApiError extends Error {
   statusCode: number;
   errors?: FieldError[];
+  // Machine-readable reason (for example "STALE" for a bid made against an outdated auction version).
+  code?: string;
 
-  constructor(statusCode: number, message: string, errors?: FieldError[]) {
+  constructor(statusCode: number, message: string, errors?: FieldError[], code?: string) {
     super(message);
     this.name = "ApiError";
     this.statusCode = statusCode;
     this.errors = errors;
+    this.code = code;
   }
 }
