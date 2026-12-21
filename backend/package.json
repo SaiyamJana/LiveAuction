@@ -7,7 +7,8 @@
     "test": "tsx --test tests/foundation.test.ts",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "auction-test": "tsx src/scripts/auctionTest.ts"
   },
   "keywords": [],
   "author": "",
@@ -32,7 +33,7 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.12",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

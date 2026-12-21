@@ -93,7 +93,7 @@ export async function saveLiveConfig(t: TournamentDoc, body: AuctionConfigBody, 
       if (r.matchedCount === 0) throw new ApiError(409, "The auction changed while saving. Refresh and try again.");
       if (delta !== 0) {
         // Pipeline update: new remaining purse = remaining + delta, computed by the database per team.
-        await Team.updateMany({ tournamentId: t._id }, [{ $set: { "purse.initial": body.totalPurse, "purse.current": { $add: ["$purse.current", delta] } } }], { session });
+        await Team.updateMany({ tournamentId: t._id }, [{ $set: { "purse.initial": body.totalPurse, "purse.current": { $add: ["$purse.current", delta] } } }], { session, updatePipeline: true });
       }
       await writeAudit({
         tournamentId: t._id, actor, op: "config_update", summary: effects.join(" "),

@@ -5,6 +5,8 @@ export interface IBid {
   playerId: Types.ObjectId;
   teamId: Types.ObjectId;
   amount: number;
+  // Auction version this bid produced. Absent on bids that predate version tracking.
+  seq?: number;
   createdAt: Date;
 }
 
@@ -14,6 +16,7 @@ const schema = new Schema<IBid>(
     playerId: { type: Schema.Types.ObjectId, ref: "Player", required: true },
     teamId: { type: Schema.Types.ObjectId, ref: "Team", required: true },
     amount: { type: Number, required: true, min: 0 },
+    seq: { type: Number, min: 1 },
   },
   { timestamps: { createdAt: true, updatedAt: false } }
 );
